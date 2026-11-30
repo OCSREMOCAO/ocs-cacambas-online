@@ -12,7 +12,7 @@
 
 <br>
 
-![Versão](https://img.shields.io/badge/Versão-0.7.94-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/Versão-0.8.08-blue?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Tampermonkey-green?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Em%20desenvolvimento-yellow?style=flat-square)
 ![Licença](https://img.shields.io/badge/Projeto-Independente-lightgrey?style=flat-square)
@@ -122,7 +122,7 @@ Quando uma versão nova for publicada, o Tampermonkey poderá detectá-la e inst
 | Informação | Detalhes |
 |---|---|
 | Projeto | OCS \| Caçambas Online |
-| Versão | **0.7.94** |
+| Versão | **0.8.08** |
 | Tecnologia | JavaScript (userscript) |
 | Gerenciador | Tampermonkey |
 | Sistema-alvo | Caçambas Online — painel de parceiros |
@@ -133,9 +133,22 @@ Quando uma versão nova for publicada, o Tampermonkey poderá detectá-la e inst
 
 ---
 
+## 🧾 Emissão de boletos com NF
+
+- ✅ Ação **Emissão rápida com NF** na área financeira, com preenchimento assistido a partir da nota fiscal
+- ✅ Consulta das regras de vencimento da planilha de clientes quando disponíveis
+- ✅ Emissão em lote com acompanhamento de progresso e intervalo entre operações
+- ✅ Tentativas de download do boleto e ajuste do nome do arquivo com o sufixo **BOLETO**
+
+> **Atenção:** confira os dados e o vencimento antes de confirmar a cobrança. A emissão depende das funcionalidades e permissões disponíveis no sistema financeiro e no banco integrado.
+
+---
+
 ## 📝 Histórico de versões recentes
 
 | Versão | Alteração principal |
+|---|---|
+| **0.8.08** | Ajustes na emissão rápida de NF e no download do boleto gerado |
 |---|---|
 | **0.7.94** | Ordenação permanece ativa ao trocar de página e reinicia ao mudar de aba |
 
@@ -166,7 +179,7 @@ Este é um projeto **independente**, sem vínculo oficial com a plataforma Caça
 
 Algumas funções utilizam recursos nativos do sistema, inclusive a criação e edição de lançamentos financeiros quando acionadas pelo usuário. Confira os dados antes de confirmar operações.
 
-O funcionamento depende da estrutura do site, das permissões, da sessão autenticada e das configurações do navegador. Mudanças na plataforma podem exigir adaptações. A versão 0.7.94 requer validação prática no ambiente real, especialmente após mudanças de filtros e abas.
+O funcionamento depende da estrutura do site, das permissões, da sessão autenticada e das configurações do navegador. Mudanças na plataforma podem exigir adaptações. A versão 0.8.08 requer validação prática no ambiente real, especialmente na emissão de boletos e downloads.
 
 ---
 
@@ -176,6 +189,6 @@ O funcionamento depende da estrutura do site, das permissões, da sessão autent
 
 **OCS Remoção de Caçambas**
 
-Versão **0.7.94**
+Versão **0.8.08**
 
 </div>
