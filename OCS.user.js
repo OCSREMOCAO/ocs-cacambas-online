@@ -1,11 +1,17 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.7.94
+// @version      0.8.08
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area/*
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @grant        GM_download
+// @connect      storage.googleapis.com
+// @connect      docs.google.com
+// @connect      googleusercontent.com
+// @sandbox      raw
+// @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js
 // @updateURL    https://raw.githubusercontent.com/OCSREMOCAO/ocs-cacambas-online/main/OCS.user.js
 // @downloadURL  https://raw.githubusercontent.com/OCSREMOCAO/ocs-cacambas-online/main/OCS.user.js
 // @run-at       document-idle
@@ -56,7 +62,7 @@
     'use strict';
 
     // Prefere a versão informada pelo gerenciador, com fallback alinhado ao @version.
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.7.68';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.8.00';
     const PREFIX = 'ocs0739';
 
     if (window.__OCS_0739__) return;
@@ -4486,4 +4492,330 @@
   document.addEventListener('ocs:settings-changed',schedule);
   document.addEventListener('turbo:load',schedule);
   schedule();
+})();
+
+/* v0.7.97 — módulo experimental de faturamento, isolado da operação. */
+(function OCSInvoiceNF(){
+ 'use strict';
+ const listPath='/partner_area/operational/invoices';
+ const detail=()=>/^\/partner_area\/operational\/invoices\/[\w-]+\/?$/.test(location.pathname);
+ const listing=()=>location.pathname.replace(/\/$/,'')===listPath&&new URLSearchParams(location.search).get('invoice_status')==='closed';
+ const handoffKey='ocs-nf-list-handoff-0804', returnKey='ocs-nf-list-return-0804';
+ let selecting=false;
+ function getState(key){try{return JSON.parse(sessionStorage.getItem(key)||'null')}catch(_){return null}}
+ function returnList(){const r=getState(returnKey);sessionStorage.removeItem(returnKey);if(r&&r.path===location.pathname&&Date.now()-r.started<600000){const u=new URL(r.url,location.origin);if(u.origin===location.origin&&u.pathname===listPath){sessionStorage.setItem('ocs-nf-scroll-0804',JSON.stringify({url:u.href,y:r.y}));location.assign(u.href);}}}
+
+ const links={control:'a[href*="/show_assign_control_number"]',discount:'a[href*="attr_name=discount"]',due:'a[href*="attr_name=due_date"]'};
+ const digits=s=>String(s).replace(/\D/g,'');
+ const money=s=>Number(String(s).replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',','.'));
+ const br=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const date=(days,weekday)=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+days);if(weekday!==null)while(d.getDay()!==weekday)d.setDate(d.getDate()+1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+ function parse(t){
+  t=t.replace(/\s+/g,' ');
+  const number=t.match(/NÚMERO DA NFS-e\s+(\d+)/i)?.[1];
+  const cnpj=t.match(/TOMADOR\s*\/\s*ADQUIRENTE.{0,100}?(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})/i)?.[1];
+  const gross=t.match(/VALOR DA OPERAÇÃO\s*\/\s*SERVIÇO\s*R\$\s*([\d.,]+)/i)?.[1];
+  const retained=/Retido pelo Tomador/i.test(t);
+  const iss=t.match(/ISSQN Apurado\s*R\$\s*([\d.,]+)/i)?.[1];
+  if(!number||!cnpj||!gross||(retained&&!iss)||! /Retenção do ISSQN/i.test(t))throw Error('Layout da NF não reconhecido com segurança. Nenhum dado alterado.');
+  return {number,cnpj:digits(cnpj),gross:money(gross),discount:retained?money(iss):0};
+ }
+ async function read(file){
+  // Biblioteca carregada pelo Tampermonkey; PDF processado localmente.
+  const lib=globalThis.pdfjsLib;if(!lib)throw Error('Biblioteca PDF.js indisponível.');
+  lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,disableFontFace:true}).promise;
+  try{let text='';for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i);text+=(await p.getTextContent()).items.map(x=>x.str).join(' ')+' ';}return parse(text);}finally{await doc.destroy();}
+ }
+ const find=(sel)=>[...document.querySelectorAll(sel)].find(e=>e.getClientRects().length);
+ function paymentLink(){
+  const labels=[...document.querySelectorAll('label,span,div,small,p,strong,dt')].filter(e=>!e.children.length&&/^Forma de pagamento$/i.test(e.textContent.trim())&&e.getClientRects().length);
+  for(const label of labels){let parent=label.parentElement;for(let i=0;i<3&&parent;i++,parent=parent.parentElement){const a=[...parent.querySelectorAll('a[href]')].filter(e=>e.getClientRects().length&&e.textContent.trim());if(a.length===1)return a[0];if(a.length>1)break;}}
+  return null;
+ }
+ const fieldLabel={control:'Número de Controle',discount:'Descontos',due:'Data de vencimento',payment:'Forma de Pagamento'};
+ const fieldLink=key=>key==='payment'?paymentLink():find(links[key]);
+ const activeCharges=()=>chargeRows().filter(r=>!/^(cancelad[oa])$/i.test(r.cells[0].innerText.trim()));
+ const wait=async(fn)=>{for(let i=0;i<60;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,100));}throw Error('Campo nativo não encontrado. Confira a página.');};
+ function invoice(){const body=document.body.innerText;const c=body.match(/CPF\/CNPJ\s*([\d.\/-]+)/);const subtotal=body.match(/Subtotal\s*R\$\s*([\d.,]+)/);if(!c||!subtotal)throw Error('Não foi possível conferir CPF/CNPJ e subtotal da fatura.');return {cnpj:digits(c[1]),gross:money(subtotal[1]),discount:money(find(links.discount)?.textContent||'0'),control:find(links.control)?.textContent.trim()};}
+ async function openField(key,value,auto=false){
+  const a=fieldLink(key);if(!a)throw Error('Link nativo indisponível.');a.click();
+  const label=fieldLabel[key];
+  const form=await wait(()=>[...document.forms].find(f=>f.getClientRects().length&&f.innerText.toLowerCase().includes(label.toLowerCase())&&[...f.querySelectorAll('button,input[type=submit]')].some(b=>/salvar/i.test(b.innerText||b.value||''))));
+  if(key==='payment'){
+   if(activeCharges().length||localStorage.getItem(chargeLock()))throw Error('Cobrança existente ou emissão pendente. Forma de pagamento não alterada.');
+   const choices=[...form.querySelectorAll('select')].map(el=>({el,options:[...el.options].filter(o=>/^Boleto(?: Bancário)?$/i.test(o.textContent.trim())&&!o.disabled)})).filter(x=>x.options.length===1);
+   if(choices.length!==1)throw Error('Opção nativa Boleto não identificada. Altere manualmente.');
+   const {el,options}=choices[0];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,options[0].value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+   const save=[...form.querySelectorAll('button,input[type=submit]')].find(b=>/salvar/i.test(b.innerText||b.value||''));if(!save||save.disabled||!form.isConnected)throw Error('Salvar forma de pagamento indisponível.');save.click();return;
+  }
+  const field=form.querySelector(key==='due'?'input[type=date]':'input[type=text]');if(!field)throw Error('Campo de edição não encontrado.');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));field.focus();
+  if(auto){
+   const save=[...form.querySelectorAll('button,input[type=submit]')].find(b=>/salvar/i.test(b.innerText||b.value||''));
+   if(!save||save.disabled||!form.isConnected)throw Error('Salvar indisponível.');
+   save.click();
+  }else alert('Campo preenchido. Confira e clique em SALVAR na janela nativa.');
+ }
+ const jobKey='ocs-nf-job-0796';
+ let running=false;
+ const loadJob=()=>{try{return JSON.parse(sessionStorage.getItem(jobKey)||'null')}catch(_){return null}};
+ const storeJob=j=>sessionStorage.setItem(jobKey,JSON.stringify(j));
+ const clearJob=()=>sessionStorage.removeItem(jobKey);
+ function matches(step){
+  const a=fieldLink(step.key);if(!a)return false;
+  const t=a.textContent.trim();
+  return step.key==='payment'?/^Boleto(?: Bancário)?$/i.test(t):step.key==='discount'?Math.round(money(t)*100)===Math.round(money(step.value)*100):step.key==='due'?t===step.value.split('-').reverse().join('/'):t===step.value;
+ }
+ function validateJob(j){
+  if(location.pathname!==j.path||Date.now()-j.started>360000)throw Error('Fatura mudou ou operação expirou.');
+  const v=invoice();if(v.cnpj!==j.cnpj||v.gross!==j.gross)throw Error('CPF/CNPJ ou subtotal mudou.');
+  if(v.discount!==j.originalDiscount&&v.discount!==j.discount)throw Error('Desconto alterado externamente.');
+  if(v.control!==j.originalControl&&v.control!==j.number)throw Error('Número de controle alterado externamente.');
+ }
+
+ const chargeLock=()=> 'ocs-charge-pending:'+location.pathname.replace(/\/$/,'');
+ const visible=e=>!!e?.getClientRects().length;
+ const chargeTable=()=>[...document.querySelectorAll('table')].find(t=>visible(t)&&[...t.querySelectorAll('th')].some(h=>h.textContent.trim()==='Código')&&[...t.querySelectorAll('th')].some(h=>h.textContent.trim()==='Tipo')&&t.querySelector('a[href*="/charges"]'));
+ const chargeRows=(table)=>{const t=table||chargeTable();if(!t)throw Error('Tabela de cobranças não encontrada.');return [...t.querySelectorAll('tbody tr')].filter(r=>r.cells.length>=6);};
+ const expectedDue=j=>j.steps.find(x=>x.key==='due').value.split('-').reverse().join('/');
+ const expectedTotal=j=>Math.round((j.gross-j.discount)*100);
+ function existing(j,table){
+  const rows=chargeRows(table).filter(r=>!/^(cancelad[oa])$/i.test(r.cells[0].innerText.trim()));
+  if(!rows.length)return null;
+  if(rows.length!==1)throw Error('Há cobranças existentes. Confira manualmente.');
+  const r=rows[0],c=r.cells;
+  const clean=e=>String(e?.textContent||'').replace(/\s+/g,' ').trim();
+  const status=clean(c[0]), due=clean(c[2]), type=clean(c[4]);
+  const amount=clean(c[5]).match(/R\$\s*([\d.]+,\d{2})/);
+  const cora=!!r.querySelector('img[src*="cora" i],img[data-src*="cora" i],img[alt*="cora" i],a[href*="cora_production_exporter_bankslip_storage"]');
+  const issues=[];
+  if(!/^(Aberto|Pendente)$/i.test(status.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'')))issues.push('situação: '+status);
+  if(due!==expectedDue(j))issues.push('vencimento: '+due+' (esperado '+expectedDue(j)+')');
+  if(!amount||Math.round(money(amount[1])*100)!==expectedTotal(j))issues.push('valor: '+clean(c[5])+' (esperado R$ '+br(expectedTotal(j)/100)+')');
+  if(!/Boleto Bancário/i.test(type))issues.push('tipo: '+type);
+  if(!cora)issues.push('Banco Cora não identificado');
+  if(issues.length)throw Error('Cobrança existente não confirmada: '+issues.join('; ')+'. Não será emitida outra.');
+  return r;
+ }
+ function filename(name){const base=String(name||'Nota fiscal').replace(/\.pdf$/i,'').trim();return (/\bNF$/i.test(base)?base.replace(/\bNF$/i,'BOLETO'):base+' BOLETO')+'.pdf';}
+ async function downloadCharge(row,j){
+  const a=[...row.querySelectorAll('a[href]')].find(a=>/Baixar boleto/i.test(a.textContent));
+  if(!a)throw Error('Boleto existente, mas PDF ainda indisponível.');
+  const url=new URL(a.href);if(url.protocol!=='https:'||!['storage.googleapis.com',location.hostname].includes(url.hostname))throw Error('Origem do PDF não reconhecida.');
+  let last;
+  for(let attempt=1;attempt<=3;attempt++){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+   try{
+    const res=await fetch(url.href,{signal:controller.signal,credentials:url.origin===location.origin?'same-origin':'omit',cache:'no-store'});
+    if(!res.ok)throw Error('HTTP '+res.status);const blob=await res.blob();if(await blob.slice(0,5).text()!=='%PDF-')throw Error('Resposta não é PDF.');
+    if(typeof GM_download!=='function')throw Error('GM_download indisponível; habilite downloads no Tampermonkey.');
+    const u=URL.createObjectURL(blob);
+    try{await new Promise((resolve,reject)=>{let handle,settled=false;const finish=(err)=>{if(settled)return;settled=true;clearTimeout(limit);err?reject(err):resolve();};const limit=setTimeout(()=>{finish(Error('Tempo de download excedido; resultado incerto.'));try{handle?.abort?.();}catch(_){}},60000);try{handle=GM_download({url:u,name:filename(j.fileName),saveAs:false,onload:()=>finish(),onerror:e=>finish(Error(e?.error||e?.details||'Falha no download')),ontimeout:()=>finish(Error('Tempo de download excedido; resultado incerto.'))});}catch(e){finish(e);}});}finally{URL.revokeObjectURL(u);}
+    return;
+   }catch(e){last=e;if(/incerto|indisponível|not_enabled|not_whitelisted|not_permitted/i.test(e.message))break;if(attempt<3)await sleep(3000);}finally{clearTimeout(timer);}
+  }
+  throw Error('PDF não confirmado: '+last?.message+'. Não gere outro boleto.');
+ }
+ async function awaitCharge(j){
+  const deadline=j.chargeDeadline||(j.chargeDeadline=Date.now()+120000);storeJob(j);
+  while(Date.now()<deadline){
+   validateJob(j);
+   const row=existing(j);
+   if(row&&/^Aberto$/i.test(row.cells[0].textContent.trim())&&row.cells[1].textContent.trim()&&[...row.querySelectorAll('a[href]')].some(a=>/Baixar boleto/i.test(a.textContent)))return row;
+   // Consultar apenas a fatura atual, sem reenviar a emissão.
+   const res=await fetch(location.href,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
+   if(!res.ok)throw Error('Consulta da cobrança indisponível. Não gere outra.');
+   const doc=new DOMParser().parseFromString(await res.text(),'text/html');
+   const fresh=[...doc.querySelectorAll('table')].find(t=>[...t.querySelectorAll('th')].some(h=>h.textContent.trim()==='Código')&&[...t.querySelectorAll('th')].some(h=>h.textContent.trim()==='Tipo')&&t.querySelector('a[href*="/charges"]'));
+   validateJob(j);
+   if(fresh){const candidate=existing(j,fresh);if(candidate&&/^Aberto$/i.test(candidate.cells[0].textContent.trim())&&candidate.cells[1].textContent.trim()&&[...candidate.querySelectorAll('a[href]')].some(a=>/Baixar boleto/i.test(a.textContent)))return candidate;}
+   if(!j.chargeReloaded&&Date.now()+105000>=deadline){j.chargeReloaded=true;storeJob(j);location.reload();await new Promise(()=>{});}
+   await new Promise(r=>setTimeout(r,3000));
+  }
+  throw Error('Cobrança enviada ou existente, aguardando confirmação do Cora. Atualize a fatura e selecione a mesma NF para baixar. Não será emitida outra.');
+ }
+ async function finishCharge(j){
+  const total=document.body.innerText.match(/(?:^|\n)Total\s*R\$\s*([\d.,]+)/);if(!total||Math.round(money(total[1])*100)!==expectedTotal(j))throw Error('Total da fatura divergente.');
+  if(!matches({key:'payment',value:'Boleto'}))throw Error('Forma de pagamento Boleto não confirmada.');
+  let row=existing(j);
+  if(!row){
+   if(j.chargePending||localStorage.getItem(chargeLock()))throw Error('Emissão anterior sem confirmação. Atualize e confira as cobranças; não será reenviada automaticamente.');
+   const a=find('a[href*="/charges/new"]');if(!a||!chargeTable()?.contains(a))throw Error('Botão de geração não encontrado.');
+   a.click();
+   const form=await wait(()=>[...document.forms].find(f=>visible(f)&&f.innerText.includes('Cobrar multa')&&f.innerText.includes('Juros a.m.')&&[...f.querySelectorAll('button')].some(b=>b.textContent.trim()==='Gerar')));
+   const radios=[...form.querySelectorAll('input[type=radio]')],nums=[...form.querySelectorAll('input[type=number]')].filter(visible);
+   if(radios.length!==6||!radios[1].checked||!radios[3].checked||!radios[5].checked||nums.length!==2||Number(nums[0].value)!==2||Number(nums[1].value)!==1||!form.innerText.includes('Cora'))throw Error('Configuração da cobrança diferente do padrão Cora (2% e 1%). Confira manualmente.');
+   validateJob(j);if(!j.steps.every(matches)||existing(j))throw Error('Fatura ou cobrança mudou.');
+   const b=[...form.querySelectorAll('button')].find(b=>b.textContent.trim()==='Gerar');if(!b||b.disabled)throw Error('Gerar indisponível.');
+   localStorage.setItem(chargeLock(),String(Date.now()));j.chargePending=true;storeJob(j);b.click();
+   await new Promise(r=>setTimeout(r,1500));
+  }
+  row=await awaitCharge(j);
+  localStorage.removeItem(chargeLock());try{await downloadCharge(row,j);}catch(e){throw Error('Boleto confirmado; falha apenas no download: '+e.message);}
+ }
+
+ async function runJob(){
+  if(running||!detail())return;const j=loadJob();if(!j||j.path!==location.pathname)return;running=true;
+  const button=document.getElementById('ocs-nf-add');if(button)button.disabled=true;
+  try{
+   await wait(()=>find(links.control)&&find(links.discount)&&find(links.due));
+   validateJob(j);
+   if(j.downloadOnly){if(!j.steps.every(matches)||!existing(j))throw Error('Cobrança existente não confirmada; nenhum boleto será emitido.');const row=await awaitCharge(j);await downloadCharge(row,j);clearJob();batchReport(j.batchId,true,'Download concluído: '+filename(j.fileName));return;}
+   while(j.index<j.steps.length){
+    const step=j.steps[j.index];validateJob(j);
+    if(j.pending){
+     await wait(()=>matches(step));
+     await wait(()=>![...document.forms].some(f=>f.getClientRects().length&&f.innerText.toLowerCase().includes(fieldLabel[step.key].toLowerCase())&&[...f.querySelectorAll('button,input[type=submit]')].some(b=>/salvar/i.test(b.innerText||b.value||''))));
+     j.pending=false;j.index++;storeJob(j);continue;
+    }
+    if(matches(step)){j.index++;storeJob(j);continue;}
+    if(activeCharges().length)throw Error('Cobrança existente: alterações bloqueadas.');
+    j.pending=true;storeJob(j);await openField(step.key,step.value,true);
+   }
+   validateJob(j);if(!j.steps.every(matches))throw Error('Conferência final divergente.');
+   if(j.generate){await finishCharge(j);clearJob();if(j.batchId){batchReport(j.batchId,true,'Download concluído: '+filename(j.fileName));}else{alert('OCS: boleto conferido. Download concluído: '+filename(j.fileName));returnList();}}else{clearJob();alert('OCS: campos conferidos e salvos. Nenhum boleto gerado.');returnList();}
+  }catch(e){clearJob();if(j.batchId)batchReport(j.batchId,false,e.message);else alert('OCS: '+(/^(Boleto confirmado|Cobrança enviada)/.test(e.message)?e.message:'Automação interrompida. Confira os campos e cobranças antes de tentar novamente. '+e.message));}
+  finally{running=false;const b=document.getElementById('ocs-nf-add');if(b)b.disabled=false;}
+ }
+
+ const macroURL='https://docs.google.com/spreadsheets/d/16dudiJKVhdLbuqDct06oohRnkAF9Zxh5esGIezxHqSQ/gviz/tq?gid=0&headers=1&tqx=out:csv&tq='+encodeURIComponent('select A,B,C,D');
+ function csvRows(text){
+  const rows=[];let row=[],cell='',quoted=false;
+  for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(!quoted&&c===','){row.push(cell);cell='';}else if(!quoted&&(c==='\n'||c==='\r')){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}else cell+=c;}
+  if(quoted)throw Error('CSV incompleto');if(cell||row.length){row.push(cell);rows.push(row);}return rows;
+ }
+ function macroRead(){return new Promise((resolve,reject)=>{
+  if(typeof GM_xmlhttpRequest!=='function'){reject(Error('Permissão de consulta Google indisponível'));return;}
+  GM_xmlhttpRequest({method:'GET',url:macroURL,anonymous:true,timeout:12000,headers:{'Cache-Control':'no-cache'},onload:r=>{try{if(r.status!==200)throw Error('HTTP '+r.status);const rows=csvRows(r.responseText.replace(/^\uFEFF/,''));if(!/atalho/i.test(rows[0]?.[0]||'')||!/prazo/i.test(rows[0]?.[3]||''))throw Error('Cabeçalho MACRO BD inválido');resolve(rows.slice(1));}catch(e){reject(e);}},onerror:()=>reject(Error('Falha de conexão')),ontimeout:()=>reject(Error('Tempo de consulta excedido'))});
+ });}
+ function customerCode(){const a=[...document.querySelectorAll('a[href*="/operational/customers/"]')].filter(e=>e.getClientRects().length);const codes=[...new Set(a.map(e=>e.textContent.trim().match(/\s(\d+)$/)?.[1]).filter(Boolean))];return codes.length===1?codes[0]:null;}
+ function resolveMacro(rows,code,truck){
+  if(!code)return {days:truck?15:null,source:'Código do cliente não identificado. Informe o prazo manualmente.'};
+  const candidates=rows.filter(r=>new RegExp('^N'+code+'[A-Z]*$','i').test((r[0]||'').trim()));
+  if(!candidates.length)return {days:truck?15:7,source:'MACRO BD: N'+code+' não cadastrado. Prazo padrão: 7 dias.'};
+  const parsed=candidates.map(r=>({key:r[0],days:/^\d+$/.test((r[3]||'').trim())?Number(r[3]):null,special:/\b(?:segunda|terça|terca|quarta|quinta|sexta|sábado|sabado|domingo|quinzenal|mensal|dia\s+fixo|dias\s+úteis|dias\s+uteis)\b/i.test(r[1]||'')}));
+  const unique=[...new Set(parsed.map(r=>r.days))];
+  if(unique.length!==1||unique[0]===null||unique[0]>3650||(!truck&&parsed.some(r=>r.special)))return {days:truck?15:null,source:'MACRO BD: '+parsed.map(r=>r.key+' ('+(r.days??'sem prazo')+' dias)').join(', ')+'. Regra ambígua/especial: confira e informe o prazo.'};
+  return {days:truck?Math.max(15,unique[0]):unique[0],source:'MACRO BD: '+parsed.map(r=>r.key).join(', ')+' — '+unique[0]+' dias cadastrados.'};
+ }
+ async function getTerms(truck){try{return resolveMacro(await macroRead(),customerCode(),truck);}catch(e){return {days:truck?15:null,source:'MACRO BD indisponível ('+e.message+'). Confira e informe o prazo manualmente.'};}}
+ function buildJob(n,path,truck,daysValue,dueValue,generate){
+   if(loadJob()||running)throw Error('Já existe uma operação em andamento.');
+   const v=invoice();if(location.pathname!==path||v.cnpj!==n.cnpj||v.gross!==n.gross)throw Error('Fatura mudou.');
+   if(v.control!==n.number&&!/n[º°o.]?\s*de controle/i.test(v.control||''))throw Error('Número de controle existente. Revise manualmente.');
+   if(n.discount&&v.discount!==0&&v.discount!==n.discount)throw Error('Desconto existente diferente. Revise manualmente.');
+   if(!daysValue||!(Number.isInteger(Number(daysValue))&&Number(daysValue)>=(truck?15:0)&&Number(daysValue)<=3650)||!dueValue||dueValue<date(Number(daysValue),truck?3:null)||(truck&&new Date(dueValue+'T12:00:00').getDay()!==3))throw Error('Vencimento inválido.');
+   const steps=[];if(generate){if(!paymentLink())throw Error('Forma de pagamento não identificada.');steps.push({key:'payment',value:'Boleto'});}steps.push({key:'control',value:n.number});if(n.discount)steps.push({key:'discount',value:br(n.discount)});steps.push({key:'due',value:dueValue});
+   if(generate&&v.discount!==0&&v.discount!==n.discount)throw Error('Desconto existente divergente.');
+   const job={path:location.pathname,generate:generate,fileName:n.fileName,started:Date.now(),cnpj:n.cnpj,gross:n.gross,number:n.number,discount:n.discount,originalDiscount:v.discount,originalControl:v.control,steps,index:0,pending:false};if(generate&&activeCharges().length&&!matches({key:'payment',value:'Boleto'}))throw Error('Já existe cobrança com outra forma de pagamento. Confira ou cancele manualmente antes de gerar boleto.');if(activeCharges().length&&!steps.every(matches))throw Error('Já existe cobrança: alterações automáticas bloqueadas.');if(generate){const row=existing(job);if(row&&!steps.every(matches))throw Error('Boleto existente: não altere os campos da fatura.');if(!row&&localStorage.getItem(chargeLock()))throw Error('Emissão anterior pendente de conferência.');}return job;
+ }
+ async function preview(n){
+  const inv=invoice();if(n.cnpj!==inv.cnpj||Math.round(n.gross*100)!==Math.round(inv.gross*100))throw Error('CPF/CNPJ ou valor bruto divergente. Operação bloqueada.');
+  const truck=inv.cnpj==='05104748000158';const path=location.pathname;const terms=await getTerms(truck);if(location.pathname!==path||invoice().cnpj!==inv.cnpj||invoice().gross!==inv.gross)throw Error('Fatura mudou durante consulta MACRO BD.');
+  const panel=document.createElement('dialog');panel.dataset.ocsNf='1';panel.style.cssText='padding:24px;border:1px solid #aaa;border-radius:12px;max-width:95vw;width:440px;color:#222;background:white;z-index:2147483647';
+  panel.innerHTML='<h3>OCS — Conferência da NF</h3><p data-info></p><p data-source></p><label>Prazo em dias <input type="number" min="0" max="3650" step="1" data-days></label><br><label>Vencimento <input type="date" data-date></label><hr><p>Confirme uma vez para salvar os campos em sequência.</p><label><input type="checkbox" data-generate> Gerar ou baixar boleto (altera forma de pagamento para Boleto se necessário; Cora: multa 2%, juros 1% a.m.)</label><div data-actions></div><button type="button" data-close>Fechar</button>';
+  panel.querySelector('[data-info]').textContent=`NF ${n.number} | Bruto R$ ${br(n.gross)} | ISS retido R$ ${br(n.discount)} | Líquido previsto R$ ${br(n.gross-n.discount)}`;
+  panel.querySelector('[data-source]').textContent=terms.source+(truck?' Regra Truck Bus: mínimo 15 dias, quarta-feira.':'');
+  const days=panel.querySelector('[data-days]'),due=panel.querySelector('[data-date]');days.value=terms.days??'';days.required=true;days.min=truck?15:0;const calc=()=>{due.value=days.value&&days.checkValidity()?date(Number(days.value),truck?3:null):'';};days.addEventListener('input',calc);calc();
+  const auto=document.createElement('button');auto.type='button';auto.textContent='Confirmar e aplicar tudo';const gen=panel.querySelector('[data-generate]');gen.onchange=()=>{auto.textContent=gen.checked?'Confirmar, aplicar e gerar/baixar boleto':'Confirmar e aplicar tudo';};gen.checked=true;gen.onchange();auto.style.cssText='display:block;background:#15803d;color:white;padding:10px;border:0;border-radius:5px;margin:8px 0';panel.querySelector('[data-actions]').append(auto);
+  auto.onclick=()=>{try{
+   const job=buildJob(n,path,truck,days.value,due.value,gen.checked);storeJob(job);panel.close();runJob();
+  }catch(e){alert(e.message);}};
+  panel.querySelector('[data-close]').onclick=()=>panel.close();panel.addEventListener('close',()=>panel.remove());document.body.append(panel);panel.showModal();
+ }
+ function choose(path,fromList){
+  if(selecting||running||loadJob()||document.querySelector('dialog[data-ocs-nf]'))return;
+  const f=document.createElement('input');f.type='file';f.accept='.pdf,application/pdf';f.style.display='none';document.body.append(f);
+  const origin=location.href;
+  f.addEventListener('cancel',()=>f.remove(),{once:true});
+  f.addEventListener('change',async()=>{
+   const file=f.files[0];f.remove();if(!file||selecting)return;selecting=true;
+   try{
+    const note=await read(file);note.fileName=file.name;
+    if(location.href!==origin)throw Error('Página mudou durante leitura. Selecione novamente.');
+    if(fromList){
+     const u=new URL(path,location.origin);
+     if(u.origin!==location.origin||!/^\/partner_area\/operational\/invoices\/[\w-]+\/?$/.test(u.pathname))throw Error('Fatura inválida.');
+     sessionStorage.setItem(handoffKey,JSON.stringify({path:u.pathname,note,started:Date.now()}));
+     sessionStorage.setItem(returnKey,JSON.stringify({path:u.pathname,url:origin,y:window.scrollY,started:Date.now()}));
+     location.assign(u.href);
+    }else{sessionStorage.removeItem(returnKey);await preview(note);}
+   }catch(e){alert('OCS: '+e.message);}finally{selecting=false;}
+  },{once:true});
+  f.click();
+ }
+ function mount(){
+  if(detail()){
+   if(document.getElementById('ocs-nf-add'))return;
+   const heading=[...document.querySelectorAll('h1,h2,h3,h4,h5,h6,div,span,strong')].find(e=>e.children.length===0&&e.textContent.trim()==='Informações da fatura');
+   if(!heading||!find(links.control))return;
+   const b=document.createElement('button');b.id='ocs-nf-add';b.type='button';b.textContent='+ Adicionar NF';b.style.cssText='margin-left:12px;padding:5px 10px;background:#2563eb;color:white;border:0;border-radius:5px;cursor:pointer';heading.insertAdjacentElement('afterend',b);
+   return;
+  }
+  if(!listing())return;
+  mountBatch();
+  for(const table of document.querySelectorAll('table')){
+   const heads=[...table.querySelectorAll('th')].map(x=>x.textContent.trim());
+   if(!heads.some(x=>/responsável financeiro/i.test(x))||!heads.some(x=>/fatura/i.test(x)))continue;
+   for(const row of table.querySelectorAll('tbody tr')){
+    if(row.querySelector('.ocs-nf-list-add')||!row.cells.length)continue;
+    const urls=[...new Set([...row.querySelectorAll('a[href]')].map(a=>{try{const u=new URL(a.href);return u.origin===location.origin&&/^\/partner_area\/operational\/invoices\/[\w-]+\/?$/.test(u.pathname)?u.pathname:null}catch(_){return null}}).filter(Boolean))];
+    if(urls.length!==1)continue;
+    const b=document.createElement('button');b.type='button';b.className='ocs-nf-list-add';b.dataset.path=urls[0];b.title='Emissão rápida com NF';b.setAttribute('aria-label','Emissão rápida com NF');b.style.cssText='display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff;color:#1d4ed8;cursor:pointer;vertical-align:middle;flex:none;box-shadow:0 1px 2px #0001;padding:0;margin:0 5px 0 0';
+    b.style.cssText='display:inline-flex!important;align-items:center;justify-content:center;width:25px;height:25px;border:1px solid #bfdbfe;border-radius:7px;background:#eff6ff;color:#2563eb;cursor:pointer;vertical-align:middle;margin-left:7px;padding:0;flex:none;opacity:1!important;visibility:visible!important';
+    b.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM13 2v7h7"/><path d="m12 10-4 6h4l-1 5 5-7h-4z" fill="currentColor" stroke="none"/></svg>';
+    const invoice=[...row.querySelectorAll('a[href]')].find(a=>{try{return new URL(a.href).pathname===urls[0]&&/\d{2}\.\d{2}\.\d{2}\./.test(a.textContent)}catch(_){return false}});const cell=invoice?.closest('td')||row.cells[heads.findIndex(h=>/n[.º°]?\s*(da )?fatura/i.test(h))]||row.cells[1];if(invoice)invoice.after(b);else cell.append(b);
+   }
+  }
+ }
+ document.addEventListener('click',e=>{
+  const b=e.target.closest?.('#ocs-nf-add,.ocs-nf-list-add');if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  if(b.id==='ocs-nf-add'&&detail())choose(location.pathname,false);
+  else if(listing()){const u=new URL(b.dataset.path,location.origin);u.hash='ocs-quick-nf';window.open(u.href,'_blank','noopener');}
+ },true);
+ async function resume(){
+  if(!detail()||selecting||running)return;
+  const h=getState(handoffKey);if(!h)return;
+  if(h.path!==location.pathname||Date.now()-h.started>120000){sessionStorage.removeItem(handoffKey);return;}
+  if(!find(links.control)||!find(links.discount)||!find(links.due))return;
+  sessionStorage.removeItem(handoffKey);selecting=true;
+  try{await preview(h.note);}catch(e){sessionStorage.removeItem(returnKey);alert('OCS: '+e.message);}finally{selecting=false;}
+ }
+ const batchPrefix='ocs-batch-0806:';
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ let batchResuming=false;
+ function batchReport(id,ok,message){localStorage.setItem(batchPrefix+id+':result',JSON.stringify({ok,message}));sessionStorage.removeItem('ocs-batch-worker');}
+ function quickPrompt(){if(location.hash!=='#ocs-quick-nf'||!document.getElementById('ocs-nf-add'))return;history.replaceState(history.state,'',location.pathname+location.search);const b=document.getElementById('ocs-nf-add');b.textContent='Selecionar NF — emissão rápida';b.focus();}
+ async function resumeBatch(){
+  if(batchResuming||running||loadJob()||!detail())return;
+  const id=new URLSearchParams(location.hash.slice(1)).get('ocs-batch');if(!id)return;
+  if(!find(links.control)||!find(links.discount)||!find(links.due))return;
+  batchResuming=true;
+  try{const raw=localStorage.getItem(batchPrefix+id);if(!raw)throw Error('Lote expirado ou já iniciado.');const data=JSON.parse(raw);if(data.path!==location.pathname||Date.now()-data.started>120000)throw Error('Fatura ou autorização inválida.');localStorage.removeItem(batchPrefix+id);history.replaceState(history.state,'',location.pathname+location.search);const j=buildJob(data.note,data.path,data.note.cnpj==='05104748000158',String(data.days),data.due,true);j.batchId=id;j.downloadOnly=!!data.downloadOnly;storeJob(j);runJob();}catch(e){batchReport(id,false,e.message);}finally{batchResuming=false;}
+ }
+ function selectedInvoices(){const result=[];for(const b of document.querySelectorAll('.ocs-nf-list-add')){const row=b.closest('tr');if(!row?.querySelector('input[type=checkbox]:checked'))continue;const table=row.closest('table');const heads=[...table.querySelectorAll('thead th')];const idx=heads.findIndex(h=>/responsável financeiro/i.test(h.textContent));result.push({path:b.dataset.path,name:row.cells[idx]?.innerText.trim()||row.innerText.trim().slice(0,100),row});}return [...new Map(result.map(x=>[x.path,x])).values()];}
+ function mountBatch(){
+  const menus=[...document.querySelectorAll('.dropdown-menu,[role="menu"]')];
+  const menu=menus.find(m=>[...m.querySelectorAll('a,button,[role="menuitem"]')].some(e=>/^Exportações\s*$/i.test(e.textContent.trim().replace(/(?:chevron_right|arrow_right|keyboard_arrow_right)\s*$/i,'')))&&/Marcar como pagas/i.test(m.textContent));
+  if(!menu||menu.querySelector('#ocs-batch-open'))return;
+  const b=document.createElement('button');b.id='ocs-batch-open';b.type='button';b.className='dropdown-item';b.textContent='Emissão de boletos em lote';b.style.cssText='display:block;width:100%;text-align:left;white-space:nowrap;padding:9px 14px;border:0;background:transparent;color:#1d4ed8;font-weight:600;cursor:pointer';
+  const exp=[...menu.querySelectorAll('a,button,[role="menuitem"]')].find(e=>/^Exportações/i.test(e.textContent.trim()));let item=exp;while(item&&item.parentElement!==menu)item=item.parentElement;if(item)item.after(b);else menu.append(b);
+  b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const items=selectedInvoices();if(items.length<2){alert('Selecione pelo menos duas faturas.');return;}batchPanel(items);});
+ }
+ document.addEventListener('click',()=>{if(listing())schedule();},true);
+
+ async function preflight(item,n){const r=await fetch(item.path,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Não foi possível consultar a fatura.');const d=new DOMParser().parseFromString(await r.text(),'text/html');const t=d.body.textContent.replace(/\s+/g,' ');const c=t.match(/CPF\/CNPJ\s*([\d.\/-]+)/),g=t.match(/Subtotal\s*R\$\s*([\d.,]+)/);if(!c||!g||digits(c[1])!==n.cnpj||Math.round(money(g[1])*100)!==Math.round(n.gross*100))throw Error('CPF/CNPJ ou subtotal não conferido.');const codes=[...new Set([...d.querySelectorAll('a[href*="/operational/customers/"]')].map(a=>a.textContent.trim().match(/\s(\d+)$/)?.[1]).filter(Boolean))];const truck=n.cnpj==='05104748000158';let terms;try{terms=resolveMacro(await macroRead(),codes.length===1?codes[0]:null,truck);}catch(e){terms={days:truck?15:null,source:'MACRO BD indisponível; informe o prazo.'};}return {terms,truck};}
+ function batchPanel(items){if(document.querySelector('dialog[data-ocs-batch]'))return;const p=document.createElement('dialog');p.dataset.ocsBatch='1';p.style.cssText='width:min(850px,94vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #cbd5e1;border-radius:12px;background:white;color:#172033';p.innerHTML='<h3>OCS — Emissão de boletos em lote</h3><p>Confira as notas, prazos e vencimentos. Multa 2%, juros 1% a.m. A forma de pagamento será Boleto.</p><div data-rows></div><label>Intervalo (segundos) <input data-delay type="number" min="5" max="120" value="5"></label><p data-progress></p><progress max="1" value="0" style="width:100%"></progress><div style="display:flex;gap:12px;margin-top:16px"><button data-emit disabled>Emitir boletos</button><button data-close>Fechar</button></div>';document.body.append(p);p.showModal();const skin=document.createElement('style');skin.textContent='dialog[data-ocs-batch] button{border:1px solid #cbd5e1;border-radius:7px;padding:7px 12px;background:#fff;cursor:pointer} dialog[data-ocs-batch] button[data-emit]{background:#15803d;color:white;border-color:#15803d;font-weight:600} dialog[data-ocs-batch] button:disabled{opacity:.45;cursor:not-allowed} dialog[data-ocs-batch] input:not([type=file]){border:1px solid #cbd5e1;border-radius:5px;padding:5px;max-width:100%} dialog[data-ocs-batch] progress{accent-color:#15803d;height:12px}';p.append(skin);const emit=p.querySelector('[data-emit]'),close=p.querySelector('[data-close]'),progress=p.querySelector('progress'),status=p.querySelector('[data-progress]');let busy=false;const valid=x=>x.note&&x.ready&&x.days.value!==''&&x.days.checkValidity()&&x.due.value&&x.due.value>=date(Number(x.days.value),x.truck?3:null)&&(!x.truck||new Date(x.due.value+'T12:00:00').getDay()===3);const refresh=()=>{emit.disabled=busy||!items.every(valid);status.textContent=items.filter(valid).length+' / '+items.length+' notas prontas';};
+ for(const x of items){const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:minmax(140px,1fr) 44px 80px 145px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #ddd';row.innerHTML='<div><strong></strong><div data-status style="font-size:12px"></div></div><button title="Anexar NF" style="font-size:20px">📎</button><input type="number" min="0" max="3650" step="1" placeholder="Dias" disabled><input type="date" disabled><input type="file" accept=".pdf,application/pdf" hidden>';row.querySelector('strong').textContent=x.name;x.status=row.querySelector('[data-status]');x.status.textContent='Aguardando NF';x.attach=row.querySelector('button');x.days=row.querySelector('input[type=number]');x.due=row.querySelector('input[type=date]');const f=row.querySelector('input[type=file]');x.attach.onclick=()=>f.click();x.days.oninput=()=>{x.due.value=x.days.value!==''&&x.days.checkValidity()?date(Number(x.days.value),x.truck?3:null):'';refresh();};x.due.oninput=refresh;f.onchange=async()=>{const file=f.files[0];f.value='';if(!file||busy)return;x.ready=false;x.note=null;x.attach.disabled=true;x.attach.style.color='';x.days.disabled=x.due.disabled=true;x.status.textContent='Lendo e conferindo NF…';refresh();try{const n=await read(file);n.fileName=file.name;const {terms,truck}=await preflight(x,n);x.note=n;x.truck=truck;x.ready=true;x.days.min=truck?15:0;x.days.value=terms.days??'';x.days.disabled=x.due.disabled=false;x.days.oninput();x.attach.style.cssText='font-size:20px;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:6px';x.status.textContent=`NF ${n.number} • R$ ${br(n.gross-n.discount)} • ${terms.source}`;}catch(e){x.status.textContent=e.message;}finally{x.attach.disabled=false;refresh();}};p.querySelector('[data-rows]').append(row);}
+ close.onclick=()=>{if(!busy)p.close();};p.addEventListener('cancel',e=>{if(busy)e.preventDefault();});p.addEventListener('close',()=>p.remove());refresh();emit.onclick=async()=>{const delay=p.querySelector('[data-delay]');if(busy||!items.every(valid)||!delay.checkValidity())return;const seconds=Number(delay.value);const worker=window.open('about:blank','ocsBatchWorker806');if(!worker){alert('Permita a abertura de novas guias.');return;}busy=true;emit.disabled=close.disabled=delay.disabled=true;for(const x of items)x.attach.disabled=x.days.disabled=x.due.disabled=true;progress.max=items.length;let done=0;try{for(const x of items){if(worker.closed)throw Error('Guia de emissão fechada.');const id=crypto.randomUUID();const key=batchPrefix+id;localStorage.setItem(key,JSON.stringify({path:x.path,note:x.note,days:Number(x.days.value),due:x.due.value,started:Date.now()}));x.status.textContent='Emitindo / aguardando Cora…';worker.location.href=x.path+'#ocs-batch='+id;let result;try{const until=Date.now()+480000;while(Date.now()<until&&!worker.closed){const raw=localStorage.getItem(key+':result');if(raw){result=JSON.parse(raw);break;}await sleep(1000);}}finally{localStorage.removeItem(key);localStorage.removeItem(key+':result');}if(!result){x.status.textContent='Situação desconhecida — confira a fatura';throw Error('Lote interrompido: emissão sem confirmação.');}x.status.textContent=result.message;x.status.style.color=result.ok?'#15803d':'#b91c1c';if(!result.ok){if(/^Boleto confirmado; falha apenas no download:/.test(result.message)){const retry=document.createElement('button');retry.type='button';retry.textContent='Baixar novamente';x.status.after(retry);retry.onclick=async()=>{retry.disabled=true;const w=window.open('about:blank','ocsBatchRetry808');if(!w){retry.disabled=false;return;}const rid=crypto.randomUUID(),rk=batchPrefix+rid;localStorage.setItem(rk,JSON.stringify({path:x.path,note:x.note,days:Number(x.days.value),due:x.due.value,started:Date.now(),downloadOnly:true}));w.location.href=x.path+'#ocs-batch='+rid;try{const until=Date.now()+480000;while(Date.now()<until&&!w.closed){const raw=localStorage.getItem(rk+':result');if(raw){const r=JSON.parse(raw);x.status.textContent=r.message;x.status.style.color=r.ok?'#15803d':'#b91c1c';if(r.ok){retry.remove();w.close();progress.value=++done;status.textContent=done+' / '+items.length+' downloads concluídos; demais faturas não processadas.';}return;}await sleep(1000);}x.status.textContent='Download sem confirmação; confira manualmente.';}finally{localStorage.removeItem(rk);localStorage.removeItem(rk+':result');retry.disabled=false;}};}throw Error('Lote interrompido para conferência.');}done++;progress.value=done;status.textContent=done+' / '+items.length+' downloads concluídos';if(done<items.length)await sleep(seconds*1000);}status.textContent='Lote concluído: '+done+' downloads concluídos.';worker.close();}catch(e){status.textContent=e.message+' ('+done+'/'+items.length+' concluídos).';}finally{busy=false;close.disabled=false;}};
+ }
+ document.addEventListener('change',e=>{if(listing()&&e.target.matches('input[type=checkbox]'))schedule();});
+ let scheduled=false;
+ function schedule(){if(scheduled)return;scheduled=true;setTimeout(()=>{scheduled=false;mount();resume();if(detail()){resumeBatch();quickPrompt();runJob();}if(listing()){const r=getState('ocs-nf-scroll-0804');if(r?.url===location.href){sessionStorage.removeItem('ocs-nf-scroll-0804');window.scrollTo(0,r.y||0);}}},180);}
+ const observer=new MutationObserver(()=>{if(detail()||listing())schedule();});
+ observer.observe(document.body||document.documentElement,{childList:true,subtree:true});
+ for(const event of ['turbo:load','turbo:render','turbo:frame-load','DOMContentLoaded','pageshow','popstate'])window.addEventListener(event,schedule);
+ schedule();
 })();
