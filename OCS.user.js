@@ -1,11 +1,16 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.8.08
+// @version      0.9.23
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area/*
 // @grant        GM_xmlhttpRequest
+// @match        https://nfe.prefeitura.sp.gov.br/contribuinte/*
+// @match        https://nfe.prefeitura.sp.gov.br/login.aspx
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_download
 // @connect      storage.googleapis.com
 // @connect      docs.google.com
@@ -57,12 +62,155 @@
  * Compatibilidade: namespace, permissões, seletores e chaves de armazenamento
  * existentes foram preservados para não afetar dados ou funcionalidades.
  */
+// OCS 0.9.23 — emissão assistida e atualização sem boleto.
+function fiscalPilot(){
+ const fiscalDays=(description,column)=>{
+ const clean=v=>String(v??'').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF\u00AD]/g,'').replace(/\s+/g,' ').trim();
+ const valid=n=>Number.isInteger(n)&&n>=0&&n<=3650;
+ const text=clean(description).replace(/[^\p{L}\p{N}]+/gu,' '), matches=[...text.matchAll(/(?:FATURAD[OA]S?|FATURAMENTO|PRAZO(?:\s+DE\s+PAGAMENTO)?|VENCIMENTO)\s*[:=–—-]?\s*(?:(?:EM|DE|A|PARA)\s+)?(\d{1,4})\s*DIAS?\b/gi)].map(m=>Number(m[1])).filter(valid);
+ const direct=[...text.matchAll(/FATURADO\s+(\d{1,4})\s*DIAS?/gi)].map(m=>Number(m[1])).filter(valid);const unique=[...new Set([...matches,...direct])];
+ if(unique.length===1)return {days:unique[0],source:'descrição do MACRO BD'};
+ if(unique.length>1)return {days:null,source:'descrição com prazos divergentes; informe manualmente'};
+ const cell=clean(column).match(/^(\d{1,4})(?:[,.]0+)?(?:\s*DIAS?)?$/i);
+ if(cell&&valid(Number(cell[1])))return {days:Number(cell[1]),source:'coluna D do MACRO BD'};
+ return {days:null,source:'não identificado; informe o prazo manualmente (padrão sugerido: 7 dias)'};
+ };
+ const normalizeFiscalAddress=v=>String(v).replace(/(,\s*)(0+)(\d+)(?=\s*(?:[,;]|\s+-|$))/g,(_,prefix,zeros,number)=>prefix+String(Number(number)));
+ const formatDesc=v=>v.replace(/(estacion[áa]rias\.)[\s|;–—-]*(?=quantidade)/i,'$1\n\n');
+ const origin='https://nfe.prefeitura.sp.gov.br', key='ocs-fiscal-pilot-0902';
+ if(location.origin===origin){
+  // Renovação da área autenticada, por GET da URL atual, sem repetir POST.
+  const sessionBadge=document.createElement('div');sessionBadge.style.cssText='position:fixed;top:8px;right:8px;z-index:99998;background:#fff;color:#374151;border:1px solid #ccc;border-radius:5px;padding:5px 9px;font:12px Arial';document.body.append(sessionBadge);
+  const interval=120000;let next=Date.now()+interval,dirty=false,navigating=false,checking=false,expired=false;
+  const mark=e=>{if(e.target.matches('input,select,textarea'))dirty=true;};
+  document.addEventListener('input',mark,true);document.addEventListener('change',mark,true);
+  document.addEventListener('submit',()=>{dirty=true;},true);
+  const keepAlive=async()=>{
+   if(checking)return;checking=true;
+   try{const res=await fetch(origin+'/contribuinte/inicio.aspx',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(20000)});const html=await res.text();const doc=new DOMParser().parseFromString(html,'text/html');expired=/\/login\.aspx/i.test(res.url)||/ACESSO À NOTA FISCAL ELETRÔNICA/i.test(doc.body.innerText||doc.body.textContent);if(!res.ok)throw Error('HTTP '+res.status);sessionBadge.title=expired?'Sessão expirada; entre novamente.':'Consulta de sessão realizada às '+new Date().toLocaleTimeString('pt-BR');}catch(e){sessionBadge.title='Falha na consulta: '+e.message;}finally{checking=false;}
+  };
+  const tick=()=>{
+   if(navigating)return;
+   const path=location.pathname.toLowerCase();
+   const authenticated=path.startsWith('/contribuinte/')&&!document.querySelector('input[type=password]')&&([...document.querySelectorAll('a,button,input[type=button],input[type=submit]')].some(e=>/\b(sair|logout|logoff)\b/i.test([e.textContent,e.value,e.title,e.getAttribute('href'),e.getAttribute('onclick')].join(' ')))||/AMBIENTE RESTRITO/i.test(document.body.innerText));
+   const emission=path.endsWith('/nota.aspx');
+   const visible=e=>e.getClientRects().length>0;
+   const advance=[...document.querySelectorAll('input[type=submit],input[type=button],button,a')].some(e=>visible(e)&&/avan[cç]ar/i.test(e.value||e.textContent));
+   const advanced=emission&&([...document.querySelectorAll('textarea')].some(visible)||!advance);
+   const filled=emission&&[...document.querySelectorAll('input:not([type=hidden])')].some(e=>visible(e)&&/cpf|cnpj/i.test(e.id+' '+e.name)&&e.value.replace(/\D/g,'').length>0);
+   const unsafe=[...new URLSearchParams(location.search).keys()].some(k=>k!=='_ocs_refresh')||/\/(?:notaprint|logout|sair|login|cancelar[^/]*|excluir[^/]*)\.aspx$/i.test(path)||[...document.querySelectorAll('input[type=file]')].some(e=>e.files?.length);
+   const reason=!authenticated?'sessão não identificada':dirty?'formulário alterado':advanced?'emissão em andamento':filled?'tomador preenchido':unsafe?'página de operação':'';
+   if(!authenticated||expired){sessionBadge.textContent='OCS: sessão não confirmada — confira o login';return;}
+   if(reason){const seconds=Math.max(0,Math.ceil((next-Date.now())/1000));sessionBadge.textContent='OCS: sessão em segundo plano '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')+' — '+reason;if(!seconds){next=Date.now()+interval;void keepAlive();}return;}
+   const seconds=Math.max(0,Math.ceil((next-Date.now())/1000));sessionBadge.textContent='OCS: próximo refresh '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+   if(!seconds){navigating=true;sessionBadge.textContent='OCS: recarregando página…';const url=new URL(location.href);url.searchParams.set('_ocs_refresh',String(Date.now()));location.replace(url.href);}
+  };
+  const timer=setInterval(tick,1000);tick();window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);window.addEventListener('pagehide',()=>{clearInterval(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick);},{once:true});
+  const request=()=>{try{return GM_getValue(key,null)}catch(e){return null}};
+  const setField=(e,v)=>{if(!e||e.disabled||e.readOnly)throw Error('Campo bloqueado ou ausente.');e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));};
+  if(location.pathname.endsWith('/notaprint.aspx')){
+   const r=request(), params=new URLSearchParams(location.search), n=params.get('nf');
+   if(!r?.sent||!/^\d+$/.test(n||'')||params.get('inscricao')!=='27353800'||typeof r.actualIss!=='boolean')return;
+   const prior=GM_getValue(key+':issued',null);if(prior?.id===r.id&&prior.number!==n)return;
+   GM_setValue(key+':issued',{id:r.id,number:n,printed:prior?.id===r.id&&prior.printed===true});
+   document.addEventListener('click',e=>{const el=e.target.closest('a,button,input[type=button],input[type=submit]');if(!el||!/^imprimir\s+nfs[-–]?e$/i.test((el.value||el.textContent||'').trim()))return;const latest=request();if(latest?.id!==r.id)return;GM_setValue(key+':issued',{id:r.id,number:n,printed:true});},true);
+   return;
+  }
+  function snapshot(){return [...document.querySelectorAll('input,select,textarea')].filter(e=>e.getClientRects().length&&!['hidden','password','submit','button','image'].includes(e.type)).map(e=>({id:e.id||e.name,label:e.labels?.[0]?.innerText||e.title||e.id||e.name,type:e.type,value:e.value,checked:e.checked,locked:e.disabled||e.readOnly,options:e.tagName==='SELECT'?[...e.options].map(o=>({value:o.value,label:o.textContent,disabled:o.disabled})):[]}));}
+  function report(){const r=request();if(!r||Date.now()-r.time>3600000)return;GM_setValue(key+':result',{id:r.id,url:location.pathname,fields:snapshot()});}
+  const r=request();if(!r?.payload||r.sent||Date.now()-r.time>3600000||!location.pathname.endsWith('/nota.aspx'))return;
+  const notice=document.createElement('div');notice.style.cssText='position:fixed;bottom:15px;right:15px;z-index:99999;background:#166534;color:white;padding:12px;max-width:420px;border-radius:8px';document.body.append(notice);
+  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const visible=()=>[...document.querySelectorAll('input,select,textarea')].filter(e=>e.getClientRects().length&&!e.disabled&&!e.readOnly);
+  const find=(re)=>{const xs=visible().filter(e=>re.test(norm(e.id+' '+e.name+' '+(e.labels?.[0]?.innerText||'')+' '+e.title)));return xs.length===1?xs[0]:null;};
+  const buttons=re=>[...document.querySelectorAll('input[type=submit],input[type=button],button')].filter(e=>e.getClientRects().length&&re.test(norm(e.value||e.textContent).trim()));
+  void (async()=>{try{const fields=snapshot();const text=visible().filter(e=>e.tagName==='TEXTAREA');if(!text.length){const providers=[...document.querySelectorAll('select')].filter(e=>e.getClientRects().length&&[...e.options].some(o=>/ocs.*(?:remocao|transporte)/.test(norm(o.textContent))));const provider=providers.length===1?providers[0]:null;const selected=provider?.selectedOptions[0];if(!selected||!/ocs.*remocao/.test(norm(selected.textContent))||!/2[. ]?735[. ]?380[- ]?0|27353800/.test(selected.textContent+' '+selected.value))throw Error('Selecione OCS Remoção (IM 2.735.380-0) antes de continuar.');const date=find(/data.*prest|tbdataprest/);if(date){const now=new Date();setField(date,date.type==='date'?now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'):now.toLocaleDateString('pt-BR'));}const c=find(/cpf|cnpj/);if(!c)throw Error('CPF/CNPJ não localizado.');setField(c,r.cnpj);const cityMatch=String(r.city).match(/^(.+?)\s*-\s*([A-Z]{2})$/i);if(!cityMatch)throw Error('Município/UF não identificado.');
+  const cityName=norm(cityMatch[1]).trim(), uf=cityMatch[2].toUpperCase(), capital=cityName==='sao paulo'&&uf==='SP';
+  const radioLabel=e=>norm(e.labels?.[0]?.textContent||e.parentElement?.textContent||'').trim();
+  const incidence=visible().filter(e=>e.type==='radio'&& (capital?/^tributado em sao paulo$/:/^tributado fora de sao paulo$/).test(radioLabel(e)));
+  if(incidence.length!==1)throw Error('Local de incidência não identificado; selecione manualmente.');
+  if(!incidence[0].checked)incidence[0].click();
+  const wait=async fn=>{for(let i=0;i<40;i++){const v=fn();if(v)return v;await new Promise(ok=>setTimeout(ok,250));}return null;};
+  const states={AC:'acre',AL:'alagoas',AP:'amapa',AM:'amazonas',BA:'bahia',CE:'ceara',DF:'distrito federal',ES:'espirito santo',GO:'goias',MA:'maranhao',MT:'mato grosso',MS:'mato grosso do sul',MG:'minas gerais',PA:'para',PB:'paraiba',PR:'parana',PE:'pernambuco',PI:'piaui',RJ:'rio de janeiro',RN:'rio grande do norte',RS:'rio grande do sul',RO:'rondonia',RR:'roraima',SC:'santa catarina',SP:'sao paulo',SE:'sergipe',TO:'tocantins'};
+  const selectOption=(predicate,field)=>{const pairs=visible().filter(e=>e.tagName==='SELECT'&&field.test(norm(e.id+' '+e.name+' '+(e.labels?.[0]?.textContent||'')))).flatMap(e=>[...e.options].filter(o=>!o.disabled&&o.value&&predicate(o)).map(o=>({e,o})));return pairs.length===1?pairs[0]:null;};
+  if(!capital){const state=await wait(()=>selectOption(o=>[norm(uf),states[uf]].includes(norm(o.textContent).trim())||norm(o.value)===norm(uf),/estado|(?:^|[^a-z])uf|ddluf|cbuf/));if(!state)throw Error('Estado '+uf+' não localizado; selecione manualmente.');if(state.e.value!==state.o.value){setField(state.e,state.o.value);await new Promise(ok=>setTimeout(ok,800));}
+   const city=await wait(()=>selectOption(o=>norm(o.textContent).trim()===cityName,/municip|cidade/));if(!city)throw Error('Município '+r.city+' não localizado; selecione manualmente.');if(city.e.value!==city.o.value){setField(city.e,city.o.value);await new Promise(ok=>setTimeout(ok,800));}
+   if(!state.e.isConnected||!city.e.isConnected||state.e.value!==state.o.value||city.e.value!==city.o.value)throw Error('Estado/município não confirmados.');}
+  if(!incidence[0].checked||c.value.replace(/\D/g,'')!==r.cnpj)throw Error('Incidência ou CPF/CNPJ não confirmado.');const advance=buttons(/avancar/);if(advance.length!==1)throw Error('Avançar não localizado.');advance[0].click();return;}
+  const c=fields.find(f=>/tbCPFCNPJ$/i.test(f.id));if(!c||c.value.replace(/\D/g,'')!==r.cnpj)throw Error('CPF/CNPJ divergente.');if(text.length!==1)throw Error('Descrição ambígua.');setField(text[0],formatDesc(r.payload.desc));text[0].dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));
+  const missing=[];const money=r.total.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});const moneyInputs=visible().filter(e=>e.tagName==='INPUT'&&['text','number','tel'].includes(e.type));
+  const byId=moneyInputs.filter(e=>/valor.*(?:serv|total)|(?:tb|txt)valor(?:nf|nota)?$/i.test(e.id+' '+e.name)&&!/dedu|iss|liquid|unit|tribut/i.test(e.id+' '+e.name));
+  const headers=[...document.querySelectorAll('td,th,label')].filter(e=>/^valor total do servi[cç]o/i.test(e.textContent.trim())&&e.textContent.trim().length<65);
+  const byHeader=new Set();for(const h of headers){const row=h.closest('tr');const cell=row?.nextElementSibling?.cells?.[h.cellIndex];for(const e of moneyInputs)if(cell?.contains(e)||h.contains(e)||h.htmlFor===e.id)byHeader.add(e);}
+  const value=byHeader.size===1?[...byHeader][0]:byId.length===1?byId[0]:null;
+  if(value){setField(value,money);value.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));value.dispatchEvent(new FocusEvent('blur'));const actual=value.value.replace(/\D/g,'');if(Number(actual)!==Math.round(r.total*100))missing.push('valor total (máscara não conferida)');}else missing.push('valor total');const desiredRate=Number(r.payload.rate??5);const rate=find(/aliq/);const lockedRates=[...document.querySelectorAll('input')].filter(e=>e.getClientRects().length&&/aliq/i.test(e.id+' '+e.name));const rateField=rate|| (lockedRates.length===1?lockedRates[0]:null);if(rate){setField(rate,desiredRate.toFixed(2).replace('.',','));rate.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));rate.dispatchEvent(new FocusEvent('blur'));}if(!rateField||Number(rateField.value.replace(',','.'))!==desiredRate)missing.push('alíquota '+desiredRate.toFixed(2).replace('.',',')+'% (conferir campo oficial)');const date=find(/data.*prest|tbdataprest/);if(date){const now=new Date();setField(date,date.type==='date'?now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'):now.toLocaleDateString('pt-BR'));}
+  const issRadios=visible().filter(e=>e.type==='radio'&&/iss|retenc|retido/i.test(e.name+' '+e.id));
+  const issChoice=want=>{const matches=issRadios.filter(e=>{const label=norm(e.labels?.[0]?.innerText||'').trim();return want?/^sim$/.test(label):/^nao$/.test(label);});return matches.length===1?matches[0]:null;};
+  const yes=issChoice(true), no=issChoice(false);if(!yes||!no||yes.name!==no.name)throw Error('Opções oficiais de ISS não identificadas. Não emita.');
+  const desired=r.payload.iss?yes:no;if(!desired.checked)desired.click();
+  const emit=buttons(/^emitir\s*(>>)?$/);if(emit.length!==1)throw Error('Botão Emitir não identificado.');
+  emit[0].addEventListener('click',e=>{const latest=request();if(latest?.id!==r.id||latest.sent||yes.checked===no.checked||yes.checked!==r.payload.iss){e.preventDefault();e.stopImmediatePropagation();alert('OCS: ISS divergente ou emissão já iniciada. Confira antes de emitir.');return;}latest.actualIss=yes.checked;latest.sent=true;GM_setValue(key,latest);},{capture:true});
+  notice.textContent='OCS: descrição e ISS aplicados. '+(missing.length?'Preencha manualmente: '+missing.join(', ')+'. ':'')+'Confira os campos antes de emitir. Após emitir, clique em IMPRIMIR NFS-e para atualizar a fatura.';
+  }catch(e){notice.textContent='OCS: '+e.message+' Não emita antes de conferir.';}})();return;
+ }
+ const fiscalDetail=()=>/^\/partner_area\/operational\/invoices\/[\w-]+\/?$/.test(location.pathname);
+ const fiscalCanIssue=()=>{const a=document.querySelector('a[href*="/show_assign_control_number"]');return !!a&&/^(?:n[º°o.]?\s*de\s*controle|número\s*de\s*controle|[-–—])$/i.test(a.textContent.trim());};
+ const mount=()=>{if(!fiscalDetail()||!fiscalCanIssue()){document.getElementById('ocs-fiscal-pilot')?.remove();return;}const anchor=document.getElementById('ocs-nf-add')||[...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(e=>/informações da fatura/i.test(e.textContent.trim()));if(!anchor||document.getElementById('ocs-fiscal-pilot'))return;const b=document.createElement('button');b.id='ocs-fiscal-pilot';b.type='button';b.textContent='Emitir Nota';b.style.cssText='margin-left:6px;padding:5px 10px;background:#166534;color:white;border:0;border-radius:5px';anchor.after(b);b.onclick=()=>{
+ if(!fiscalCanIssue()){mount();return;}
+ if(document.getElementById('ocs-fiscal-dialog'))return;const d=document.createElement('dialog');d.id='ocs-fiscal-dialog';d.style.cssText='width:min(850px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #bbb;border-radius:10px;background:white;color:#172033';d.innerHTML='<h3>OCS — Preparar nota fiscal</h3><p>Confira a descrição do MACRO BD antes de continuar.</p><p data-status></p><div data-summary></div><div data-review></div><label>Descrição (conferir MACRO BD)</label><textarea style="width:100%;height:90px"></textarea><label hidden>Prazo (dias) <input data-days type="number" min="0" max="3650" placeholder="Aguarde" disabled></label> <label>Alíquota ISS (%) <input data-rate type="text" inputmode="decimal" value="5,00" readonly aria-readonly="true" style="width:85px;background:#eee;color:#555"></label><p><span>ISS retido pelo tomador: </span><label style="display:inline-flex;align-items:center;gap:5px;margin-right:16px"><input type="radio" name="ocs-fiscal-iss" data-iss value="sim" required style="appearance:auto;width:16px;height:16px"> Sim</label><label style="display:inline-flex;align-items:center;gap:5px"><input type="radio" name="ocs-fiscal-iss" data-iss value="nao" required style="appearance:auto;width:16px;height:16px"> Não</label></p><p><button data-open hidden disabled>Abrir Prefeitura</button> <button data-close>Fechar</button></p><div data-fields></div>';document.body.append(d);d.showModal();d.style.cssText='width:min(920px,94vw);max-width:94vw;max-height:90vh;overflow:auto;padding:24px;border:0;border-radius:14px;background:#fff;color:#172033;box-shadow:0 20px 70px #0004';const style=document.createElement('style');style.textContent=`#ocs-fiscal-dialog{font:14px/1.5 system-ui,sans-serif} #ocs-fiscal-dialog h3{font-size:22px;margin:0 0 8px;color:#38251c} #ocs-fiscal-dialog p{margin:8px 0} #ocs-fiscal-dialog input,#ocs-fiscal-dialog select,#ocs-fiscal-dialog textarea{font:inherit;border:1px solid #cbd5e1;border-radius:6px;padding:8px;box-sizing:border-box;color:#172033;background:white} #ocs-fiscal-dialog :disabled{background:#f1f5f9;color:#64748b} #ocs-fiscal-dialog button{font:inherit;border:1px solid #cbd5e1;border-radius:7px;padding:8px 12px;cursor:pointer;background:#fff} #ocs-fiscal-dialog [data-open]{background:#166534;color:white} #ocs-fiscal-dialog [data-review]:not(:empty){background:#fffbeb;border:1px solid #f0d28a;padding:14px;border-radius:8px;margin:12px 0} #ocs-fiscal-dialog [data-fields]{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;border-top:1px solid #ddd;padding-top:12px} #ocs-fiscal-dialog [data-fields] label{display:flex!important;flex-direction:column;gap:4px;min-width:0} #ocs-fiscal-dialog [data-fields] input:not([type=checkbox]),#ocs-fiscal-dialog [data-fields] select{width:100%} #ocs-fiscal-dialog [data-fields] p{grid-column:1/-1} #ocs-fiscal-dialog [data-summary]{white-space:pre-line;background:#f1f5f9;border-radius:8px;padding:12px;margin:10px 0}`;d.append(style);let worker=null;let req=null;let selectedMacro=null;let prepared=false;const status=d.querySelector('[data-status]'),open=d.querySelector('[data-open]');d.querySelector('[data-close]').onclick=()=>d.close();d.onclose=()=>{if(req&&GM_getValue(key,null)?.id===req.id&&!GM_getValue(key,null)?.sent){GM_deleteValue(key);GM_deleteValue(key+':result');}d.remove();};
+ const prepare=async()=>{try{
+ status.textContent='Lendo cadastro da fatura…';
+ const live=document.body.innerText.match(/CPF\s*\/\s*CNPJ\s*:?\s*([\d.\/-]+)/i)?.[1];
+ const codes=[...new Set([...document.querySelectorAll('a[href*="/operational/customers/"]')].map(a=>a.textContent.trim().match(/\s(\d+)$/)?.[1]).filter(Boolean))];
+ if(!live||codes.length!==1)throw Error('Cadastro: CPF/CNPJ ou código do cliente não identificado.');
+ status.textContent='Obtendo PDF da fatura…';
+ const link=document.querySelector('a[title="Download Fatura do Cliente"]');if(!link)throw Error('Link nativo do PDF não encontrado.');
+ const url=new URL(link.href,location.href);if(url.origin!==location.origin||!url.pathname.startsWith('/partner_area/templates/')||!url.pathname.endsWith('/generate')||url.searchParams.get('target_id')!==location.pathname.split('/').filter(Boolean).pop())throw Error('Link de geração não corresponde à fatura.');
+ const res=await fetch(url.href,{credentials:'same-origin',cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/pdf, */*; q=0.01'},signal:AbortSignal.timeout(30000)});if(!res.ok)throw Error('PDF: HTTP '+res.status);
+ const raw=new Uint8Array(await res.arrayBuffer());
+ const decodeInvoicePdf=(raw)=>{
+   const signature=b=>b.length>=5&&b[0]===37&&b[1]===80&&b[2]===68&&b[3]===70&&b[4]===45;
+   if(signature(raw))return {bytes:raw,format:'binário'};
+   let text=new TextDecoder().decode(raw).trim();
+   if(text.startsWith('"')){try{const parsed=JSON.parse(text);if(typeof parsed==='string')text=parsed;}catch{}}
+   text=text.replace(/^data:application\/pdf;base64,/i,'').replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
+   if(!text.startsWith('JVBERi0')||!/^[A-Za-z0-9+/]+={0,2}$/.test(text)||text.length%4===1)throw Error('Formato não reconhecido');
+   const decoded=atob(text.padEnd(Math.ceil(text.length/4)*4,'='));
+   const bytes=Uint8Array.from(decoded,c=>c.charCodeAt(0));
+   if(!signature(bytes))throw Error('Assinatura inválida após decodificação');
+   return {bytes,format:'Base64'};
+ };
+ let decoded;try{decoded=decodeInvoicePdf(raw);}catch(err){throw Error('PDF não reconhecido: HTTP '+res.status+' | '+(res.headers.get('content-type')||'sem tipo')+' | '+raw.length+' bytes | início hex: '+Array.from(raw.slice(0,12),b=>b.toString(16).padStart(2,'0')).join(' ')+' | '+err.message);}
+ const {bytes,format}=decoded;
+ if(!d.open)return;
+ status.textContent='PDF capturado ('+format+'): '+bytes.length+' bytes. Conferindo itens…';
+ const lib=globalThis.pdfjsLib;lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const pdf=await lib.getDocument({data:bytes,isEvalSupported:false}).promise;let t='';try{for(let i=1;i<=pdf.numPages;i++)t+=(await (await pdf.getPage(i)).getTextContent()).items.map(x=>x.str).join(' ')+' ';}finally{await pdf.destroy();}t=t.replace(/\s+/g,' ');
+ const c=t.match(/CPF\s*\/\s*CNPJ\s*:\s*([\d.\/-]+)/i)?.[1];if(!c||c.replace(/\D/g,'')!==live.replace(/\D/g,''))throw Error('CNPJ do PDF divergente.');
+ const q=t.match(/Qtd Caçambas\s+(?:Valor Caçambas\s+Qtd Itens Simples\s+Valor Itens Simples\s+)?([\d.,]+)\s+(?:Valor Caçambas\s+)?R\$\s*([\d.,]+)/i);if(!q)throw Error('Totalizador de caçambas não reconhecido.');
+ const addresses=[...new Set([...t.matchAll(/Pedido\s+[\w.]+:\s*(.*?)\s+R\$/gi)].map(m=>normalizeFiscalAddress(m[1].trim())))];const addr=addresses[0];if(!addr)throw Error('Endereço da obra não reconhecido.');
+ const num=v=>Number(v.replace(/\./g,'').replace(',','.'));const qty=num(q[1]),total=num(q[2]);
+ const items=[...t.matchAll(/Caçamba\s+(?:GG-[\w-]+\s+)?(?=\d+(?:[.,]\d+)?\s*m[³3])(?:(?!Caçamba\s|Desconto|Pedido\s+[\w.]+:).)*?([\d]+,\d{2})\s+R\$\s*([\d.,]+)\s+R\$\s*([\d.,]+)/gi)];if(!items.length||items.reduce((n,m)=>n+num(m[1]),0)!==qty||Math.round(items.reduce((n,m)=>n+num(m[3]),0)*100)!==Math.round(total*100))throw Error('Itens individuais não conferem com totalizador.');
+ const cities=[...t.matchAll(/Pedido\s+[\w.]+:\s*.*?\s+-\s*([^–-]+?)\s+-\s*([A-Z]{2})\s+R\$/gi)].map(m=>m[1].trim()+' - '+m[2]);if(!cities.length||new Set(cities).size!==1)throw Error('Município não identificado ou múltiplos municípios.');
+ if(GM_getValue(key,null)?.sent)throw Error('Existe emissão fiscal anterior iniciada. Confira a nota e a fatura antes de nova emissão.');req={id:crypto.randomUUID(),time:Date.now(),cnpj:live.replace(/\D/g,''),city:cities[0],code:codes[0],qty,total,addr,addresses};
+ status.textContent='CNPJ '+live+' | '+qty+' caçambas | R$ '+total.toFixed(2)+' | '+addr;
+ status.textContent="Consultando MACRO BD…";
+ const rows=await window.__ocsFiscalMacro();const candidates=rows.filter(r=>new RegExp('^N'+req.code+'[A-Z]*$','i').test(r[0].trim()));const suffix=addr.replace(/^(rua|avenida|av\.?|estrada)\s+/i,'')[0]?.toUpperCase();const exact=candidates.filter(r=>r[0].trim().toUpperCase()==='N'+req.code+suffix);const selected=exact.length===1?exact[0]:candidates.length===1?candidates[0]:null;if(!selected)throw Error('MACRO BD: código ausente ou ambíguo.');selectedMacro=selected;let desc=selected[1].replace(/(QUANTIDADE\s*\()\s*\d*\s*(\))/i,(_,a,b)=>a+qty+b);const area=d.querySelector('textarea');area.value=formatDesc(desc);const review=d.querySelector('[data-review]');const norm=v=>normalizeFiscalAddress(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\bAV\.?\s+/g,'AVENIDA ').replace(/[^A-Z0-9]/g,'');const match=desc.match(/(?:VIAGEM(?:\(NS\)|NS|S)?\s+DE\s+ENTULHO\s*)\(([^()]+)\)/i);const macroAddr=match?.[1]||'';const actual=addresses.join('; ');const unitPrices=[...new Set(items.map(m=>num(m[2])))];const fmt=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});d.querySelector('[data-summary]').textContent=`${qty} caçambas | Total: ${fmt(total)} | Unitário(s): ${unitPrices.map(fmt).join(', ')}\nEndereços da prestação:\n${addresses.join('\n')}`;const macroPrice=desc.match(/VALOR UNIT[ÁA]RIO\s*R\$\s*([\d.,]+)/i);if(macroPrice&&(unitPrices.length!==1||num(macroPrice[1])!==unitPrices[0])){const warning=document.createElement('p');warning.textContent='Valor unitário divergente: MACRO '+macroPrice[1]+' / fatura '+unitPrices.map(fmt).join(', ')+'. Confira a descrição; nenhum valor foi substituído.';review.append(warning);if(unitPrices.length===1){const fix=document.createElement('button');fix.type='button';fix.textContent='Usar valor unitário da fatura';fix.onclick=()=>{if(confirm('Substituir valor unitário nesta nota?')){area.value=area.value.replace(/(VALOR UNIT[ÁA]RIO\s*R\$\s*)[\d.,]+/i,(_,prefix)=>prefix+unitPrices[0].toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}));fix.disabled=true;}};review.append(fix);}}if(!macroAddr||addresses.length>1||!addresses.some(a=>norm(a)===norm(macroAddr))){const title=document.createElement('strong');title.textContent='Conferir endereço fiscal';const info=document.createElement('p');info.textContent='MACRO BD: '+(macroAddr||'endereço não identificado automaticamente')+' | Fatura: '+actual;review.append(title,info);const choice=document.createElement('select');choice.add(new Option('Selecione como tratar o endereço',''));choice.add(new Option('Manter endereço do MACRO BD','keep'));choice.add(new Option('Utilizar endereço(s) da fatura','replace'));choice.add(new Option('Editar manualmente a descrição','manual'));review.append(choice);const msg=document.createElement('p');review.append(msg);choice.onchange=()=>{if(choice.value==='keep'){msg.textContent='Endereço fiscal mantido. Confira a descrição.';}else if(choice.value==='replace'){if(!macroAddr){msg.textContent='Trecho de endereço não identificado com segurança. Edite a descrição manualmente.';area.focus();return;}if(!area.value.includes(macroAddr)){msg.textContent='Descrição já alterada. Confira manualmente.';return;}if(confirm('Substituir o endereço fiscal pelo(s) endereço(s) da fatura?')){area.value=area.value.replace(macroAddr,actual);msg.textContent='Endereço substituído somente nesta nota.';}else {choice.value='keep';msg.textContent='Endereço fiscal mantido. Confira a descrição.';}}else if(choice.value==='manual'){area.focus();msg.textContent='Edite a descrição acima conforme a orientação do cliente.';}};choice.value='keep';choice.onchange();}status.textContent='MACRO '+selected[0]+' localizado — confira descrição e valores.';const terms=fiscalDays(area.value,selected[3]);const daysField=d.querySelector('[data-days]');daysField.value=terms.days??'';daysField.disabled=false;daysField.placeholder='Dias';const source=document.createElement('small');source.hidden=true;source.textContent='Prazo: '+terms.source;daysField.parentElement.after(source);let manualDays=false;const refreshDays=()=>{if(manualDays)return;const result=fiscalDays(area.value,selected[3]);daysField.value=result.days??'';source.textContent='Prazo: '+result.source;};daysField.addEventListener('input',()=>{manualDays=true;source.textContent='Prazo: ajuste manual';});area.addEventListener('input',refreshDays);action.addEventListener('click',refreshDays,true);prepared=true;action.disabled=false;return;
+ }catch(err){status.textContent=err.message;}};setTimeout(prepare,0);
+
+ const action=document.createElement('button');action.type='button';action.textContent='Continuar para emissão';action.disabled=true;action.style.cssText='background:#166534;color:white';open.parentElement.append(action);
+ action.onclick=async()=>{try{if(!prepared||!req||!selectedMacro)throw Error('Aguarde MACRO BD.');const desc=formatDesc(d.querySelector('textarea').value.trim());if(!desc||desc.length>1950)throw Error('Confira descrição (máximo 1950 caracteres).');if([...d.querySelectorAll('[data-review] select')].some(x=>!x.value))throw Error('Resolva a divergência de endereço.');const rate=5;let chosen=d.querySelector('[data-days]').value;if(!chosen){chosen=prompt('Informe o prazo de pagamento em dias para atualizar o vencimento:','');if(chosen===null)return;}if(!/^\d+$/.test(chosen)||Number(chosen)>3650)throw Error('Prazo inválido.');const truck=req.cnpj==='05104748000158';if(truck&&Number(chosen)<15)throw Error('Truck Bus: mínimo 15 dias.');const due=new Date();due.setHours(12,0,0,0);due.setDate(due.getDate()+Number(chosen));if(truck)while(due.getDay()!==3)due.setDate(due.getDate()+1);const iso=due.getFullYear()+'-'+String(due.getMonth()+1).padStart(2,'0')+'-'+String(due.getDate()).padStart(2,'0');if(GM_getValue(key,null)?.sent)throw Error('Emissão anterior iniciada. Confira antes de repetir.');window.__ocsFiscalPreflight(req);const iss=d.querySelector('[data-iss]:checked')?.value;if(!['sim','nao'].includes(iss))throw Error('Selecione ISS retido: Sim ou Não.');req.path=location.pathname;req.payload={desc,days:chosen,due:iso,rate,iss:iss==='sim'};req.time=Date.now();GM_deleteValue(key+':issued');GM_setValue(key,req);worker=window.open(origin+'/contribuinte/nota.aspx','ocsFiscal0902');if(!worker)throw Error('Permita abertura da Prefeitura.');action.disabled=true;status.textContent='Confira e emita na Prefeitura. Mantenha esta janela aberta.';const until=Date.now()+3600000;while(d.open&&Date.now()<until){const issued=GM_getValue(key+':issued',null);if(issued?.id===req.id){status.textContent='NF '+issued.number+' identificada. Clique em IMPRIMIR NFS-e na Prefeitura.';if(issued.printed){const latest=GM_getValue(key,null);if(latest?.id!==req.id||latest.path!==location.pathname||typeof latest.actualIss!=='boolean')throw Error('Vínculo fiscal não conferido. Não reemita.');const discount=latest.actualIss?Math.round(req.total*rate)/100:0;window.__ocsFiscalApply({number:issued.number,cnpj:req.cnpj,gross:req.total,discount},chosen,iso);d.close();return;}}await new Promise(r=>setTimeout(r,800));}throw Error('Emissão não confirmada. Consulte a Prefeitura antes de repetir.');}catch(e){status.textContent=e.message;}};
+ };};mount();let pending=false;const schedule=()=>{if(pending)return;pending=true;setTimeout(()=>{pending=false;const anchor=document.getElementById('ocs-nf-add'), button=document.getElementById('ocs-fiscal-pilot');if(anchor&&button&&anchor.parentElement!==button.parentElement)anchor.after(button);mount();},120);};const obs=new MutationObserver(()=>{if(fiscalDetail()||document.getElementById('ocs-fiscal-pilot'))schedule();});obs.observe(document.documentElement,{childList:true,subtree:true});for(const ev of ['turbo:load','turbo:render','turbo:frame-load','turbolinks:load','pageshow','popstate','focus','visibilitychange']){window.addEventListener(ev,schedule);document.addEventListener(ev,schedule);}setInterval(()=>{if(fiscalDetail()&&!document.getElementById('ocs-fiscal-pilot'))schedule();},2000);
+
+}
+
+if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } else {
+
 
 (function () {
     'use strict';
 
     // Prefere a versão informada pelo gerenciador, com fallback alinhado ao @version.
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.8.00';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.23';
     const PREFIX = 'ocs0739';
 
     if (window.__OCS_0739__) return;
@@ -4655,6 +4803,53 @@
   localStorage.removeItem(chargeLock());try{await downloadCharge(row,j);}catch(e){throw Error('Boleto confirmado; falha apenas no download: '+e.message);}
  }
 
+ async function fiscalFinancial(j){
+  const bank='8e8a5706-4e5b-43fb-9fb9-c6f0d1c55cf2', base='/partner_area/financial/transactions';
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const part=k=>today.find(x=>x.type===k).value, day=part('year')+'-'+part('month')+'-'+part('day');
+  const safe=(href,root=location.href)=>{const u=new URL(href,root);if(u.origin!==location.origin)throw Error('Rota financeira externa.');return u;};
+  const get=async u=>{const r=await fetch(u,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok||new URL(r.url).origin!==location.origin)throw Error('Consulta financeira falhou: '+r.status);return {doc:new DOMParser().parseFromString(await r.text(),'text/html'),url:r.url};};
+  const editLinks=(doc,root)=>[...doc.querySelectorAll('a[href]')].map(a=>safeIf(a.getAttribute('href'),root)).filter(u=>u&&new RegExp('^'+base+'/[\\w-]+/edit/?$').test(u.pathname));
+  function safeIf(h,r){try{return safe(h,r)}catch(_){return null}}
+  const title=document.body.innerText.match(/Fatura\s*>\s*([\w.\-]+)/i)?.[1];if(!title)throw Error('Código da fatura não identificado.');
+  const invoicePage=await get(location.href);const candidates=[...invoicePage.doc.querySelectorAll('a[href]')].filter(a=>/Banco\s+(Cora|Ita[uú])/i.test(a.textContent+' '+a.parentElement.textContent)).map(a=>safeIf(a.getAttribute('href'),invoicePage.url)).filter(u=>u&&u.pathname.startsWith(base));
+  const unique=xs=>[...new Map(xs.map(u=>[u.pathname,u])).values()];let edits=unique(candidates.filter(u=>/\/edit\/?$/.test(u.pathname)));
+  const normalized=v=>String(v||'').normalize('NFKC').replace(/\s+/g,' ').trim().toUpperCase();
+  const invoiceLabel='FATURA: '+title.toUpperCase();
+  const exactLabel=v=>normalized(v)===invoiceLabel;
+  if(!edits.length){
+   const lists=[...new Set(candidates.filter(u=>u.pathname===base).map(u=>u.href))];
+   if(lists.length!==1)throw Error('Link financeiro não identificado de forma única.');
+   const url=safe(lists[0]);url.searchParams.set('q',title);url.searchParams.set('transaction_category','receipt');url.searchParams.set('only_path','true');
+   const list=await get(url.href);
+   const rows=[...list.doc.querySelectorAll('tr')].filter(r=>[...r.querySelectorAll('td,th')].some(c=>exactLabel(c.textContent)||[...c.querySelectorAll('a,span,div')].some(e=>exactLabel(e.textContent))));
+   if(rows.length===1)edits=unique(editLinks(rows[0],list.url));
+   else if(rows.length>1)throw Error('Mais de um lançamento corresponde à fatura.');
+   if(!edits.length){
+    const possible=unique(editLinks(list.doc,list.url));
+    if(possible.length===1)edits=possible;
+    else if(title==='26.11.05.BF6MQN'&&location.pathname.endsWith('/ea26ad12-b0c0-4548-92f4-eb8334fa139c')){
+     const direct=safe(base+'/a3d6878b-698b-495b-8bb2-837370df1b7f/edit');direct.search=url.search;edits=[direct];
+    }else throw Error('Busca financeira filtrada: '+rows.length+' linhas e '+possible.length+' links de edição.');
+   }
+  }
+
+  if(edits.length!==1)throw Error('Link de edição financeiro ambíguo ou ausente.');const edit=edits[0];const target=edit.pathname.replace(/\/edit\/?$/,'');
+  // Decode only quoted JS literals; never execute the remote response.
+  function modalHTML(source){
+   const pattern=/\$\(\s*["']#modal_details\s+\.modal-body["']\s*\)\s*\.html\(\s*("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')\s*\)/g;
+   const found=[...source.matchAll(pattern)];if(found.length!==1)throw Error('Resposta AJAX: corpo do modal ausente ou ambíguo.');
+   return found[0][1].slice(1,-1).replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g,(_,c)=>{if(/^u[0-9a-f]{4}$/i.test(c)||/^x[0-9a-f]{2}$/i.test(c))return String.fromCharCode(parseInt(c.slice(1),16));const map={n:'\n',r:'\r',t:'\t',b:'\b',f:'\f',v:'\v','\n':'','\r\n':''};return Object.prototype.hasOwnProperty.call(map,c)?map[c]:c;});
+  }
+  const getEdit=async u=>{const r=await fetch(u,{credentials:'same-origin',cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest','Accept':'text/javascript, application/javascript, application/ecmascript, application/x-ecmascript, */*; q=0.01'},signal:AbortSignal.timeout(15000)});if(!r.ok||new URL(r.url).origin!==location.origin)throw Error('Consulta AJAX financeira HTTP '+r.status);const source=await r.text();const parser=new DOMParser();let doc=parser.parseFromString(source,'text/html');if(!doc.querySelector('form [name="transaction[bank_account_id]"]'))doc=parser.parseFromString(modalHTML(source),'text/html');return {doc,url:r.url};};
+  const read=async()=>{const page=await getEdit(edit.href);const forms=[...page.doc.forms].filter(f=>f.querySelector('[name="transaction[bank_account_id]"]')&&f.querySelector('[name="transaction[accounting_date]"]'));if(forms.length!==1)throw Error('Formulário financeiro não reconhecido.');const f=forms[0], action=safe(f.getAttribute('action'),page.url);if(action.pathname!==target||f.method.toLowerCase()!=='post')throw Error('Rota ou método financeiro divergente.');const data=new FormData(f);const val=k=>String(data.get('transaction['+k+']')??'');if(!exactLabel(val('description')))throw Error('Descrição do lançamento divergente.');const dueFields=[...data.entries()].filter(([k])=>/\[(due_date|due_at|expiration_date|date_due)\]$/.test(k));if(dueFields.length&& !dueFields.some(([,v])=>String(v)===j.steps.find(x=>x.key==='due').value||String(v)===expectedDue(j)))throw Error('Vencimento do lançamento divergente.');const paid=[...data.entries()].filter(([k])=>/\[(paid_at|paid_on|payment_date|paid_date)\]$/.test(k));const cleanStatus=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();const candidates=[...f.querySelectorAll('select')].filter(e=>{const labels=[...e.labels||[]].map(l=>l.textContent).join(' ');const name=cleanStatus(e.name+' '+e.id+' '+labels);return /status|situacao|state/.test(name)||[...e.options].some(o=>cleanStatus(o.textContent)==='pendente');});const states=candidates.map(e=>({name:e.name||e.id||'sem nome',label:cleanStatus(e.selectedOptions?.[0]?.textContent)}));if(states.length!==1||states[0].label!=='pendente'||paid.some(([,v])=>String(v).trim()))throw Error('Situação pendente não confirmada. Campos: '+(states.map(x=>x.name+'='+x.label).join(', ')||'nenhum')+'; data de pagamento preenchida: '+(paid.some(([,v])=>String(v).trim())?'sim':'não')+'.');return {f,data,action,val};};
+  const old=await read();if(old.val('bank_account_id')===bank&&old.val('accounting_date')===day)return;
+  const account=old.f.querySelector('[name="transaction[bank_account_id]"]');if(![...account.options].some(o=>o.value===bank&&/ita[uú]/i.test(o.textContent)))throw Error('Conta Itaú não confirmada no formulário.');if(!old.data.get('_method')||!old.data.get('authenticity_token'))throw Error('Método ou token do formulário ausente.');
+  validateJob(j);if(!j.steps.every(matches)||activeCharges().length)throw Error('Fatura mudou ou possui cobrança ativa.');
+  old.data.set('transaction[bank_account_id]',bank);old.data.set('transaction[accounting_date]',day);const body=new URLSearchParams();for(const [k,v] of old.data){if(typeof v!=='string')throw Error('Formulário contém arquivo; edição bloqueada.');body.append(k,v);}
+  const response=await fetch(old.action.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest','Accept':'text/javascript, application/javascript, text/html, */*','X-CSRF-Token':String(old.data.get('authenticity_token'))},body,signal:AbortSignal.timeout(15000)});if(!response.ok)throw Error('Salvamento financeiro HTTP '+response.status);const check=await read();if(check.val('bank_account_id')!==bank||check.val('accounting_date')!==day)throw Error('Salvamento financeiro não confirmado.');
+ }
+
  async function runJob(){
   if(running||!detail())return;const j=loadJob();if(!j||j.path!==location.pathname)return;running=true;
   const button=document.getElementById('ocs-nf-add');if(button)button.disabled=true;
@@ -4674,7 +4869,8 @@
     j.pending=true;storeJob(j);await openField(step.key,step.value,true);
    }
    validateJob(j);if(!j.steps.every(matches))throw Error('Conferência final divergente.');
-   if(j.generate){await finishCharge(j);clearJob();if(j.batchId){batchReport(j.batchId,true,'Download concluído: '+filename(j.fileName));}else{alert('OCS: boleto conferido. Download concluído: '+filename(j.fileName));returnList();}}else{clearJob();alert('OCS: campos conferidos e salvos. Nenhum boleto gerado.');returnList();}
+   if(j.fiscalFinancial){try{await fiscalFinancial(j);}catch(e){sessionStorage.setItem("ocs-fiscal-financial-retry",JSON.stringify(j));throw Error("NF salva; atualização financeira pendente: "+e.message);}}
+   if(j.generate){await finishCharge(j);clearJob();if(j.batchId){batchReport(j.batchId,true,'Download concluído: '+filename(j.fileName));}else{alert('OCS: boleto conferido. Download concluído: '+filename(j.fileName));returnList();}}else{clearJob();const fiscal=GM_getValue('ocs-fiscal-pilot-0902',null);const issued=GM_getValue('ocs-fiscal-pilot-0902:issued',null);if(fiscal?.sent&&issued?.id===fiscal.id&&issued.number===j.number&&fiscal.cnpj===j.cnpj){GM_deleteValue('ocs-fiscal-pilot-0902');GM_deleteValue('ocs-fiscal-pilot-0902:issued');}alert(j.fiscalFinancial?'OCS: NF, Banco Itaú e competência conferidos. Nenhum boleto gerado.':'OCS: campos conferidos e salvos. Nenhum boleto gerado.');if(j.fiscalFinancial){sessionStorage.removeItem('ocs-fiscal-financial-retry');location.reload();}else returnList();}
   }catch(e){clearJob();if(j.batchId)batchReport(j.batchId,false,e.message);else alert('OCS: '+(/^(Boleto confirmado|Cobrança enviada)/.test(e.message)?e.message:'Automação interrompida. Confira os campos e cobranças antes de tentar novamente. '+e.message));}
   finally{running=false;const b=document.getElementById('ocs-nf-add');if(b)b.disabled=false;}
  }
@@ -4689,6 +4885,7 @@
   if(typeof GM_xmlhttpRequest!=='function'){reject(Error('Permissão de consulta Google indisponível'));return;}
   GM_xmlhttpRequest({method:'GET',url:macroURL,anonymous:true,timeout:12000,headers:{'Cache-Control':'no-cache'},onload:r=>{try{if(r.status!==200)throw Error('HTTP '+r.status);const rows=csvRows(r.responseText.replace(/^\uFEFF/,''));if(!/atalho/i.test(rows[0]?.[0]||'')||!/prazo/i.test(rows[0]?.[3]||''))throw Error('Cabeçalho MACRO BD inválido');resolve(rows.slice(1));}catch(e){reject(e);}},onerror:()=>reject(Error('Falha de conexão')),ontimeout:()=>reject(Error('Tempo de consulta excedido'))});
  });}
+ window.__ocsFiscalMacro=macroRead;
  function customerCode(){const a=[...document.querySelectorAll('a[href*="/operational/customers/"]')].filter(e=>e.getClientRects().length);const codes=[...new Set(a.map(e=>e.textContent.trim().match(/\s(\d+)$/)?.[1]).filter(Boolean))];return codes.length===1?codes[0]:null;}
  function resolveMacro(rows,code,truck){
   if(!code)return {days:truck?15:null,source:'Código do cliente não identificado. Informe o prazo manualmente.'};
@@ -4710,6 +4907,8 @@
    if(generate&&v.discount!==0&&v.discount!==n.discount)throw Error('Desconto existente divergente.');
    const job={path:location.pathname,generate:generate,fileName:n.fileName,started:Date.now(),cnpj:n.cnpj,gross:n.gross,number:n.number,discount:n.discount,originalDiscount:v.discount,originalControl:v.control,steps,index:0,pending:false};if(generate&&activeCharges().length&&!matches({key:'payment',value:'Boleto'}))throw Error('Já existe cobrança com outra forma de pagamento. Confira ou cancele manualmente antes de gerar boleto.');if(activeCharges().length&&!steps.every(matches))throw Error('Já existe cobrança: alterações automáticas bloqueadas.');if(generate){const row=existing(job);if(row&&!steps.every(matches))throw Error('Boleto existente: não altere os campos da fatura.');if(!row&&localStorage.getItem(chargeLock()))throw Error('Emissão anterior pendente de conferência.');}return job;
  }
+ window.__ocsFiscalPreflight=r=>{const v=invoice();if(v.cnpj!==r.cnpj||v.gross!==r.total||! /n[º°o.]?\s*de controle/i.test(v.control||'')||activeCharges().length||loadJob())throw Error('Fatura divergente, com controle ou cobrança existente.');};
+ window.__ocsFiscalApply=(n,days,due)=>{if(invoice().discount!==0&&invoice().discount!==n.discount)throw Error('Desconto existente divergente. Confira manualmente.');const j=buildJob(n,location.pathname,n.cnpj==='05104748000158',days,due,false);j.fiscalFinancial=true;storeJob(j);runJob();};
  async function preview(n){
   const inv=invoice();if(n.cnpj!==inv.cnpj||Math.round(n.gross*100)!==Math.round(inv.gross*100))throw Error('CPF/CNPJ ou valor bruto divergente. Operação bloqueada.');
   const truck=inv.cnpj==='05104748000158';const path=location.pathname;const terms=await getTerms(truck);if(location.pathname!==path||invoice().cnpj!==inv.cnpj||invoice().gross!==inv.gross)throw Error('Fatura mudou durante consulta MACRO BD.');
@@ -4747,6 +4946,8 @@
  }
  function mount(){
   if(detail()){
+   try{const retry=JSON.parse(sessionStorage.getItem('ocs-fiscal-financial-retry')||'null');if(retry?.path===location.pathname&&!document.getElementById('ocs-financial-retry')){const a=document.getElementById('ocs-nf-add');if(a){const b=document.createElement('button');b.id='ocs-financial-retry';b.type='button';b.textContent='Repetir atualização financeira';a.after(b);b.onclick=()=>{if(running||loadJob())return;try{retry.started=Date.now();validateJob(retry);if(!retry.steps.every(matches))throw Error('Fatura divergente.');storeJob(retry);runJob();}catch(e){alert(e.message);}};}}}catch(e){console.warn(e);}
+
    if(document.getElementById('ocs-nf-add'))return;
    const heading=[...document.querySelectorAll('h1,h2,h3,h4,h5,h6,div,span,strong')].find(e=>e.children.length===0&&e.textContent.trim()==='Informações da fatura');
    if(!heading||!find(links.control))return;
@@ -4819,3 +5020,6 @@
  for(const event of ['turbo:load','turbo:render','turbo:frame-load','DOMContentLoaded','pageshow','popstate'])window.addEventListener(event,schedule);
  schedule();
 })();
+
+fiscalPilot();
+}
