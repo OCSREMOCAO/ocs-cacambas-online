@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.9.23
+// @version      0.9.24
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area/*
@@ -63,6 +63,11 @@
  * existentes foram preservados para não afetar dados ou funcionalidades.
  */
 // OCS 0.9.23 — emissão assistida e atualização sem boleto.
+function ocsNewOptions(){
+ const defaults={enabled:true,nfManual:true,nfQuick:true,nfBatch:true,nfCora:true,nfBatchDelay:5,nfFiscal:true,nfRefresh:true};
+ try{const stored=location.origin==='https://nfe.prefeitura.sp.gov.br'?GM_getValue('ocs-fiscal-settings-0924',{}):JSON.parse(localStorage.getItem('ocs-settings-v0749')||'{}');for(const k of Object.keys(defaults)){if(k==='nfBatchDelay'){defaults[k]=Math.min(120,Math.max(5,Math.round(Number(stored?.[k])||5)));}else if(typeof stored?.[k]==='boolean')defaults[k]=stored[k];}}catch(e){}
+ return defaults;
+}
 function fiscalPilot(){
  const fiscalDays=(description,column)=>{
  const clean=v=>String(v??'').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF\u00AD]/g,'').replace(/\s+/g,' ').trim();
@@ -105,7 +110,8 @@ function fiscalPilot(){
    const seconds=Math.max(0,Math.ceil((next-Date.now())/1000));sessionBadge.textContent='OCS: próximo refresh '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
    if(!seconds){navigating=true;sessionBadge.textContent='OCS: recarregando página…';const url=new URL(location.href);url.searchParams.set('_ocs_refresh',String(Date.now()));location.replace(url.href);}
   };
-  const timer=setInterval(tick,1000);tick();window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);window.addEventListener('pagehide',()=>{clearInterval(timer);window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick);},{once:true});
+  const refreshTick=()=>{const settings=ocsNewOptions();if(!settings.enabled||!settings.nfRefresh){sessionBadge.hidden=true;next=Date.now()+interval;return;}sessionBadge.hidden=false;tick();};
+  const timer=setInterval(refreshTick,1000);refreshTick();window.addEventListener('focus',refreshTick);document.addEventListener('visibilitychange',refreshTick);window.addEventListener('pagehide',()=>{clearInterval(timer);window.removeEventListener('focus',refreshTick);document.removeEventListener('visibilitychange',refreshTick);},{once:true});
   const request=()=>{try{return GM_getValue(key,null)}catch(e){return null}};
   const setField=(e,v)=>{if(!e||e.disabled||e.readOnly)throw Error('Campo bloqueado ou ausente.');e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));};
   if(location.pathname.endsWith('/notaprint.aspx')){
@@ -155,7 +161,7 @@ function fiscalPilot(){
  }
  const fiscalDetail=()=>/^\/partner_area\/operational\/invoices\/[\w-]+\/?$/.test(location.pathname);
  const fiscalCanIssue=()=>{const a=document.querySelector('a[href*="/show_assign_control_number"]');return !!a&&/^(?:n[º°o.]?\s*de\s*controle|número\s*de\s*controle|[-–—])$/i.test(a.textContent.trim());};
- const mount=()=>{if(!fiscalDetail()||!fiscalCanIssue()){document.getElementById('ocs-fiscal-pilot')?.remove();return;}const anchor=document.getElementById('ocs-nf-add')||[...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(e=>/informações da fatura/i.test(e.textContent.trim()));if(!anchor||document.getElementById('ocs-fiscal-pilot'))return;const b=document.createElement('button');b.id='ocs-fiscal-pilot';b.type='button';b.textContent='Emitir Nota';b.style.cssText='margin-left:6px;padding:5px 10px;background:#166534;color:white;border:0;border-radius:5px';anchor.after(b);b.onclick=()=>{
+ const mount=()=>{if(!ocsNewOptions().enabled||!ocsNewOptions().nfFiscal||!fiscalDetail()||!fiscalCanIssue()){document.getElementById('ocs-fiscal-pilot')?.remove();return;}const anchor=document.getElementById('ocs-nf-add')||[...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(e=>/informações da fatura/i.test(e.textContent.trim()));if(!anchor||document.getElementById('ocs-fiscal-pilot'))return;const b=document.createElement('button');b.id='ocs-fiscal-pilot';b.type='button';b.textContent='Emitir Nota';b.style.cssText='margin-left:6px;padding:5px 10px;background:#166534;color:white;border:0;border-radius:5px';anchor.after(b);b.onclick=()=>{
  if(!fiscalCanIssue()){mount();return;}
  if(document.getElementById('ocs-fiscal-dialog'))return;const d=document.createElement('dialog');d.id='ocs-fiscal-dialog';d.style.cssText='width:min(850px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #bbb;border-radius:10px;background:white;color:#172033';d.innerHTML='<h3>OCS — Preparar nota fiscal</h3><p>Confira a descrição do MACRO BD antes de continuar.</p><p data-status></p><div data-summary></div><div data-review></div><label>Descrição (conferir MACRO BD)</label><textarea style="width:100%;height:90px"></textarea><label hidden>Prazo (dias) <input data-days type="number" min="0" max="3650" placeholder="Aguarde" disabled></label> <label>Alíquota ISS (%) <input data-rate type="text" inputmode="decimal" value="5,00" readonly aria-readonly="true" style="width:85px;background:#eee;color:#555"></label><p><span>ISS retido pelo tomador: </span><label style="display:inline-flex;align-items:center;gap:5px;margin-right:16px"><input type="radio" name="ocs-fiscal-iss" data-iss value="sim" required style="appearance:auto;width:16px;height:16px"> Sim</label><label style="display:inline-flex;align-items:center;gap:5px"><input type="radio" name="ocs-fiscal-iss" data-iss value="nao" required style="appearance:auto;width:16px;height:16px"> Não</label></p><p><button data-open hidden disabled>Abrir Prefeitura</button> <button data-close>Fechar</button></p><div data-fields></div>';document.body.append(d);d.showModal();d.style.cssText='width:min(920px,94vw);max-width:94vw;max-height:90vh;overflow:auto;padding:24px;border:0;border-radius:14px;background:#fff;color:#172033;box-shadow:0 20px 70px #0004';const style=document.createElement('style');style.textContent=`#ocs-fiscal-dialog{font:14px/1.5 system-ui,sans-serif} #ocs-fiscal-dialog h3{font-size:22px;margin:0 0 8px;color:#38251c} #ocs-fiscal-dialog p{margin:8px 0} #ocs-fiscal-dialog input,#ocs-fiscal-dialog select,#ocs-fiscal-dialog textarea{font:inherit;border:1px solid #cbd5e1;border-radius:6px;padding:8px;box-sizing:border-box;color:#172033;background:white} #ocs-fiscal-dialog :disabled{background:#f1f5f9;color:#64748b} #ocs-fiscal-dialog button{font:inherit;border:1px solid #cbd5e1;border-radius:7px;padding:8px 12px;cursor:pointer;background:#fff} #ocs-fiscal-dialog [data-open]{background:#166534;color:white} #ocs-fiscal-dialog [data-review]:not(:empty){background:#fffbeb;border:1px solid #f0d28a;padding:14px;border-radius:8px;margin:12px 0} #ocs-fiscal-dialog [data-fields]{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;border-top:1px solid #ddd;padding-top:12px} #ocs-fiscal-dialog [data-fields] label{display:flex!important;flex-direction:column;gap:4px;min-width:0} #ocs-fiscal-dialog [data-fields] input:not([type=checkbox]),#ocs-fiscal-dialog [data-fields] select{width:100%} #ocs-fiscal-dialog [data-fields] p{grid-column:1/-1} #ocs-fiscal-dialog [data-summary]{white-space:pre-line;background:#f1f5f9;border-radius:8px;padding:12px;margin:10px 0}`;d.append(style);let worker=null;let req=null;let selectedMacro=null;let prepared=false;const status=d.querySelector('[data-status]'),open=d.querySelector('[data-open]');d.querySelector('[data-close]').onclick=()=>d.close();d.onclose=()=>{if(req&&GM_getValue(key,null)?.id===req.id&&!GM_getValue(key,null)?.sent){GM_deleteValue(key);GM_deleteValue(key+':result');}d.remove();};
  const prepare=async()=>{try{
@@ -210,7 +216,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     'use strict';
 
     // Prefere a versão informada pelo gerenciador, com fallback alinhado ao @version.
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.23';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.24';
     const PREFIX = 'ocs0739';
 
     if (window.__OCS_0739__) return;
@@ -218,13 +224,14 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
 
     const OCS_SETTINGS_KEY = 'ocs-settings-v0749';
     const OCS_DEFAULTS = Object.freeze({enabled:true, top:true, corner:true, sound:true,
-        duration:10, summary:true, filters:true, attachments:true, duplicates:true, interest:true, autoUpdates:true, ctrSingle:true, ctrBatch:true, ctrBatchDelay:20, selectDay:true, selectClient:true});
+        duration:10, summary:true, filters:true, attachments:true, duplicates:true, interest:true, autoUpdates:true, ctrSingle:true, ctrBatch:true, ctrBatchDelay:20, selectDay:true, selectClient:true,nfManual:true,nfQuick:true,nfBatch:true,nfCora:true,nfBatchDelay:5,nfFiscal:true,nfRefresh:true});
     function readOCSSettings() {
         try {
             const stored = JSON.parse(localStorage.getItem(OCS_SETTINGS_KEY) || '{}');
             const result = {...OCS_DEFAULTS};
             for (const key of Object.keys(result)) {
                 if (key === 'duration') result.duration = Math.min(10, Math.max(1, Number(stored.duration) || 10));
+                else if (key === 'nfBatchDelay') result.nfBatchDelay = Math.min(120, Math.max(5, Math.round(Number(stored.nfBatchDelay) || 5)));
                 else if (key === 'ctrBatchDelay') result.ctrBatchDelay = Math.min(30, Math.max(1, Math.round(Number(stored.ctrBatchDelay) || 20)));
                 else if (typeof stored[key] === 'boolean') result[key] = stored[key];
             }
@@ -238,6 +245,8 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
         ocsSettings = {...ocsSettings, ...next};
         ocsSettings.duration = Math.min(10, Math.max(1, Number(ocsSettings.duration) || 10));
         ocsSettings.ctrBatchDelay = Math.min(30, Math.max(1, Math.round(Number(ocsSettings.ctrBatchDelay) || 20)));
+        ocsSettings.nfBatchDelay=Math.min(120,Math.max(5,Math.round(Number(ocsSettings.nfBatchDelay)||5)));
+        GM_setValue('ocs-fiscal-settings-0924',{enabled:ocsSettings.enabled,nfRefresh:ocsSettings.nfRefresh});
         localStorage.setItem(OCS_SETTINGS_KEY, JSON.stringify(ocsSettings));
         localStorage.setItem('ocs0736-sound-enabled', String(ocsSettings.sound));
         document.dispatchEvent(new CustomEvent('ocs:settings-changed'));
@@ -280,10 +289,10 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
             #ocs049-modal{position:fixed!important;inset:0!important;z-index:2147483646!important;display:flex!important;align-items:center!important;justify-content:center!important;background:#0008!important;padding:12px!important;font:14px Arial,sans-serif!important}
             #ocs049-modal[hidden]{display:none!important}
             #ocs049-modal *{box-sizing:border-box!important}
-            #ocs049-panel{background:#fffdf9!important;color:#342b26!important;border-radius:14px!important;max-width:560px!important;width:100%!important;max-height:90vh!important;overflow:auto!important;box-shadow:0 16px 55px #0006!important;padding:20px!important}
+            #ocs049-panel{background:#fffdf9!important;color:#342b26!important;border-radius:14px!important;max-width:720px!important;width:100%!important;max-height:90vh!important;overflow:auto!important;box-shadow:0 16px 55px #0006!important;padding:20px!important}
             #ocs049-panel h2{font-size:19px!important;margin:0!important;color:#342b26!important}
             #ocs049-panel .ocs049-muted{color:#756b64!important;font-size:12px!important;line-height:1.5!important}
-            #ocs049-panel .ocs049-tabs{display:flex!important;gap:5px!important;margin:16px 0!important}
+            #ocs049-panel .ocs049-tabs{display:flex!important;flex-wrap:wrap!important;gap:5px!important;margin:16px 0!important}
             #ocs049-panel .ocs049-tab{flex:1!important;border:1px solid #e0d4c8!important;border-radius:7px!important;background:#f7f2ec!important;color:#4a3d35!important;padding:10px 4px!important;cursor:pointer!important;font-weight:bold!important;font-size:12px!important}
             #ocs049-panel .ocs049-tab[aria-selected=true]{background:#205d3a!important;color:#fff!important;border-color:#205d3a!important}
             #ocs049-panel .ocs049-row{display:flex!important;justify-content:space-between!important;align-items:center!important;gap:14px!important;padding:11px 2px!important;border-bottom:1px solid #eee6df!important;cursor:pointer!important}
@@ -367,15 +376,15 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
             const head=element('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px';
             head.appendChild(element('h2','⚙ OCS | Configurações'));
             head.appendChild(action('✕',()=>{overlay.hidden=true},true));panel.appendChild(head);
-            panel.appendChild(element('div','Gestão financeira, notificações e atualizações','ocs049-muted'));
+            panel.appendChild(element('div','Gestão financeira, faturas, NFS-e, boletos, CTR e notificações','ocs049-muted'));
             const tabs=element('div',undefined,'ocs049-tabs');
-            for(const [id,label] of [['general','Geral'],['finance','Financeiro'],['operational','Atendimentos'],['ctr','CTR'],['updates','Atualizações']]){
+            for(const [id,label] of [['general','Geral'],['finance','Financeiro'],['invoices','Faturas e boletos'],['fiscal','NFS-e'],['operational','Atendimentos'],['ctr','CTR'],['updates','Atualizações']]){
                 const button=element('button',label,'ocs049-tab');button.type='button';button.setAttribute('aria-selected',String(tab===id));
                 button.addEventListener('click',()=>{tab=id;status='';render();});tabs.appendChild(button);
             }panel.appendChild(tabs);
             const body=element('div');panel.appendChild(body);
             if(tab==='general') {
-                row(body,'enabled','Ativar OCS completo','Inclui todas as melhorias financeiras e notificações.');
+                row(body,'enabled','Ativar OCS completo','Controla os recursos do OCS, incluindo novos atalhos fiscais e de cobrança.');
                 row(body,'top','Notificações no topo');row(body,'corner','Notificações no canto da tela');
                 row(body,'sound','Sons dos alertas');
                 const duration=element('div');duration.style.marginTop='17px';
@@ -389,6 +398,20 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                 row(body,'attachments','Anexos e ícones de clipe');row(body,'duplicates','Duplicar lançamentos');
                 row(body,'interest','Adicionar juros');
                 body.appendChild(element('div','Ao desligar um recurso, os elementos do OCS correspondentes serão ocultados ou removidos; recursos nativos do site permanecem intactos.','ocs049-muted'));
+            } else if(tab==='invoices') {
+                row(body,'nfManual','+ Adicionar NF','Lê o PDF local, confere CPF/CNPJ, valor, ISS retido e vencimento.');
+                row(body,'nfQuick','Emissão rápida pela lista','Atalho nas faturas para cobrar. Requer + Adicionar NF.');
+                row(body,'nfCora','Boleto Cora pré-selecionado','Define a seleção inicial na conferência da NF; não emite sem confirmação.');
+                row(body,'nfBatch','Emissão de boletos em lote','Ação para faturas selecionadas, com anexos, progresso e nova tentativa de download.');
+                const delay=element('label','Intervalo padrão do lote (5–120 segundos)');delay.style.cssText='display:block;margin:14px 0';
+                const n=document.createElement('input');n.type='number';n.min='5';n.max='120';n.step='1';n.value=String(draft.nfBatchDelay);n.style.cssText='display:block;width:100%;margin-top:6px';n.onchange=()=>{draft.nfBatchDelay=Math.min(120,Math.max(5,Math.round(Number(n.value)||5)));n.value=String(draft.nfBatchDelay);};delay.append(n);body.append(delay);
+                body.appendChild(element('div','Regras fixas: MACRO BD, prazo Truck Bus (mínimo 15 dias, quarta-feira), conferência de valores, proteção contra duplicidade, multa Cora 2%, juros 1% a.m. e download renomeado.','ocs049-muted'));
+            } else if(tab==='fiscal') {
+                row(body,'nfFiscal','Emitir Nota — OCS Remoção','Prepara NFS-e a partir da fatura e MACRO BD; mantém a confirmação nativa da Prefeitura.');
+                row(body,'nfRefresh','Renovar sessão da Prefeitura','A cada 120 segundos: recarga em páginas seguras e consulta em segundo plano durante preenchimento. O servidor pode expirar a sessão.');
+                body.appendChild(element('strong','Regras fiscais e financeiras protegidas'));
+                for(const t of ['Leitura de caçambas com ou sem GG; conferência do total.','Descrição editável, quantidade, endereço fiscal e valor unitário com revisão de divergências.','Município/UF, data atual, versão ISS e alíquota OCS Remoção de 5%; retenção Sim/Não escolhida pelo usuário.','Ao imprimir NFS-e: número de controle, vencimento, ISS retido, Banco Itaú e competência atual.','Repetir atualização financeira sem reemitir a nota; sem boleto Cora neste fluxo.'])body.appendChild(element('p',t,'ocs049-muted'));
+                body.appendChild(element('div','As validações e a atualização financeira de uma emissão já iniciada não podem ser desligadas separadamente. O script Itaú independente não é controlado por este painel.','ocs049-muted'));
             } else if(tab==='operational') {
                 body.appendChild(element('div','Seleção rápida sem alterar a ordenação ou a paginação nativa.','ocs049-muted'));
                 row(body,'selectDay','Selecionar atendimentos por dia','Adiciona uma caixa de seleção na faixa azul de cada dia.');
@@ -426,7 +449,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
             }
             const foot=element('div',undefined,'ocs049-actions');
             foot.appendChild(action('Restaurar padrões',()=>{draft={...OCS_DEFAULTS};status='Padrões restaurados na prévia. Clique em Salvar.';render();},true));
-            foot.appendChild(action('Salvar',()=>{saveOCSSettings(draft);overlay.hidden=true;location.reload();}));
+            foot.appendChild(action('Salvar',()=>{if(document.querySelector('dialog[open]')||GM_getValue('ocs-fiscal-pilot-0902',null)?.sent){status='Finalize ou confira a operação fiscal antes de salvar.';alert(status);return;}saveOCSSettings(draft);overlay.hidden=true;location.reload();}));
             panel.appendChild(foot);
         }
         // O menu do site tem handlers delegados: impede que o clique na
@@ -4917,7 +4940,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
   panel.querySelector('[data-info]').textContent=`NF ${n.number} | Bruto R$ ${br(n.gross)} | ISS retido R$ ${br(n.discount)} | Líquido previsto R$ ${br(n.gross-n.discount)}`;
   panel.querySelector('[data-source]').textContent=terms.source+(truck?' Regra Truck Bus: mínimo 15 dias, quarta-feira.':'');
   const days=panel.querySelector('[data-days]'),due=panel.querySelector('[data-date]');days.value=terms.days??'';days.required=true;days.min=truck?15:0;const calc=()=>{due.value=days.value&&days.checkValidity()?date(Number(days.value),truck?3:null):'';};days.addEventListener('input',calc);calc();
-  const auto=document.createElement('button');auto.type='button';auto.textContent='Confirmar e aplicar tudo';const gen=panel.querySelector('[data-generate]');gen.onchange=()=>{auto.textContent=gen.checked?'Confirmar, aplicar e gerar/baixar boleto':'Confirmar e aplicar tudo';};gen.checked=true;gen.onchange();auto.style.cssText='display:block;background:#15803d;color:white;padding:10px;border:0;border-radius:5px;margin:8px 0';panel.querySelector('[data-actions]').append(auto);
+  const auto=document.createElement('button');auto.type='button';auto.textContent='Confirmar e aplicar tudo';const gen=panel.querySelector('[data-generate]');gen.onchange=()=>{auto.textContent=gen.checked?'Confirmar, aplicar e gerar/baixar boleto':'Confirmar e aplicar tudo';};gen.checked=ocsNewOptions().nfCora;gen.onchange();auto.style.cssText='display:block;background:#15803d;color:white;padding:10px;border:0;border-radius:5px;margin:8px 0';panel.querySelector('[data-actions]').append(auto);
   auto.onclick=()=>{try{
    const job=buildJob(n,path,truck,days.value,due.value,gen.checked);storeJob(job);panel.close();runJob();
   }catch(e){alert(e.message);}};
@@ -4946,16 +4969,19 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
  }
  function mount(){
   if(detail()){
+   const options=ocsNewOptions();
    try{const retry=JSON.parse(sessionStorage.getItem('ocs-fiscal-financial-retry')||'null');if(retry?.path===location.pathname&&!document.getElementById('ocs-financial-retry')){const a=document.getElementById('ocs-nf-add');if(a){const b=document.createElement('button');b.id='ocs-financial-retry';b.type='button';b.textContent='Repetir atualização financeira';a.after(b);b.onclick=()=>{if(running||loadJob())return;try{retry.started=Date.now();validateJob(retry);if(!retry.steps.every(matches))throw Error('Fatura divergente.');storeJob(retry);runJob();}catch(e){alert(e.message);}};}}}catch(e){console.warn(e);}
 
-   if(document.getElementById('ocs-nf-add'))return;
+   if(document.getElementById('ocs-nf-add')){document.getElementById('ocs-nf-add').hidden=!(options.enabled&&options.nfManual);return;}
    const heading=[...document.querySelectorAll('h1,h2,h3,h4,h5,h6,div,span,strong')].find(e=>e.children.length===0&&e.textContent.trim()==='Informações da fatura');
    if(!heading||!find(links.control))return;
-   const b=document.createElement('button');b.id='ocs-nf-add';b.type='button';b.textContent='+ Adicionar NF';b.style.cssText='margin-left:12px;padding:5px 10px;background:#2563eb;color:white;border:0;border-radius:5px;cursor:pointer';heading.insertAdjacentElement('afterend',b);
+   const b=document.createElement('button');b.id='ocs-nf-add';b.type='button';b.textContent='+ Adicionar NF';b.style.cssText='margin-left:12px;padding:5px 10px;background:#2563eb;color:white;border:0;border-radius:5px;cursor:pointer';heading.insertAdjacentElement('afterend',b);b.hidden=!(options.enabled&&options.nfManual);
    return;
   }
   if(!listing())return;
+  const options=ocsNewOptions();
   mountBatch();
+  if(!options.enabled||(!options.nfBatch&&(!options.nfManual||!options.nfQuick))){document.querySelectorAll('.ocs-nf-list-add').forEach(e=>e.remove());return;}
   for(const table of document.querySelectorAll('table')){
    const heads=[...table.querySelectorAll('th')].map(x=>x.textContent.trim());
    if(!heads.some(x=>/responsável financeiro/i.test(x))||!heads.some(x=>/fatura/i.test(x)))continue;
@@ -4966,6 +4992,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     const b=document.createElement('button');b.type='button';b.className='ocs-nf-list-add';b.dataset.path=urls[0];b.title='Emissão rápida com NF';b.setAttribute('aria-label','Emissão rápida com NF');b.style.cssText='display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff;color:#1d4ed8;cursor:pointer;vertical-align:middle;flex:none;box-shadow:0 1px 2px #0001;padding:0;margin:0 5px 0 0';
     b.style.cssText='display:inline-flex!important;align-items:center;justify-content:center;width:25px;height:25px;border:1px solid #bfdbfe;border-radius:7px;background:#eff6ff;color:#2563eb;cursor:pointer;vertical-align:middle;margin-left:7px;padding:0;flex:none;opacity:1!important;visibility:visible!important';
     b.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM13 2v7h7"/><path d="m12 10-4 6h4l-1 5 5-7h-4z" fill="currentColor" stroke="none"/></svg>';
+    if(!options.nfManual||!options.nfQuick)b.style.setProperty('display','none','important');
     const invoice=[...row.querySelectorAll('a[href]')].find(a=>{try{return new URL(a.href).pathname===urls[0]&&/\d{2}\.\d{2}\.\d{2}\./.test(a.textContent)}catch(_){return false}});const cell=invoice?.closest('td')||row.cells[heads.findIndex(h=>/n[.º°]?\s*(da )?fatura/i.test(h))]||row.cells[1];if(invoice)invoice.after(b);else cell.append(b);
    }
   }
@@ -4973,6 +5000,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
  document.addEventListener('click',e=>{
   const b=e.target.closest?.('#ocs-nf-add,.ocs-nf-list-add');if(!b)return;
   e.preventDefault();e.stopPropagation();
+  const options=ocsNewOptions();if(!options.enabled||!options.nfManual||(b.id!=='ocs-nf-add'&&!options.nfQuick))return;
   if(b.id==='ocs-nf-add'&&detail())choose(location.pathname,false);
   else if(listing()){const u=new URL(b.dataset.path,location.origin);u.hash='ocs-quick-nf';window.open(u.href,'_blank','noopener');}
  },true);
@@ -4998,6 +5026,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
  }
  function selectedInvoices(){const result=[];for(const b of document.querySelectorAll('.ocs-nf-list-add')){const row=b.closest('tr');if(!row?.querySelector('input[type=checkbox]:checked'))continue;const table=row.closest('table');const heads=[...table.querySelectorAll('thead th')];const idx=heads.findIndex(h=>/responsável financeiro/i.test(h.textContent));result.push({path:b.dataset.path,name:row.cells[idx]?.innerText.trim()||row.innerText.trim().slice(0,100),row});}return [...new Map(result.map(x=>[x.path,x])).values()];}
  function mountBatch(){
+  const options=ocsNewOptions();if(!options.enabled||!options.nfBatch){document.getElementById('ocs-batch-open')?.remove();return;}
   const menus=[...document.querySelectorAll('.dropdown-menu,[role="menu"]')];
   const menu=menus.find(m=>[...m.querySelectorAll('a,button,[role="menuitem"]')].some(e=>/^Exportações\s*$/i.test(e.textContent.trim().replace(/(?:chevron_right|arrow_right|keyboard_arrow_right)\s*$/i,'')))&&/Marcar como pagas/i.test(m.textContent));
   if(!menu||menu.querySelector('#ocs-batch-open'))return;
@@ -5008,7 +5037,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
  document.addEventListener('click',()=>{if(listing())schedule();},true);
 
  async function preflight(item,n){const r=await fetch(item.path,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Não foi possível consultar a fatura.');const d=new DOMParser().parseFromString(await r.text(),'text/html');const t=d.body.textContent.replace(/\s+/g,' ');const c=t.match(/CPF\/CNPJ\s*([\d.\/-]+)/),g=t.match(/Subtotal\s*R\$\s*([\d.,]+)/);if(!c||!g||digits(c[1])!==n.cnpj||Math.round(money(g[1])*100)!==Math.round(n.gross*100))throw Error('CPF/CNPJ ou subtotal não conferido.');const codes=[...new Set([...d.querySelectorAll('a[href*="/operational/customers/"]')].map(a=>a.textContent.trim().match(/\s(\d+)$/)?.[1]).filter(Boolean))];const truck=n.cnpj==='05104748000158';let terms;try{terms=resolveMacro(await macroRead(),codes.length===1?codes[0]:null,truck);}catch(e){terms={days:truck?15:null,source:'MACRO BD indisponível; informe o prazo.'};}return {terms,truck};}
- function batchPanel(items){if(document.querySelector('dialog[data-ocs-batch]'))return;const p=document.createElement('dialog');p.dataset.ocsBatch='1';p.style.cssText='width:min(850px,94vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #cbd5e1;border-radius:12px;background:white;color:#172033';p.innerHTML='<h3>OCS — Emissão de boletos em lote</h3><p>Confira as notas, prazos e vencimentos. Multa 2%, juros 1% a.m. A forma de pagamento será Boleto.</p><div data-rows></div><label>Intervalo (segundos) <input data-delay type="number" min="5" max="120" value="5"></label><p data-progress></p><progress max="1" value="0" style="width:100%"></progress><div style="display:flex;gap:12px;margin-top:16px"><button data-emit disabled>Emitir boletos</button><button data-close>Fechar</button></div>';document.body.append(p);p.showModal();const skin=document.createElement('style');skin.textContent='dialog[data-ocs-batch] button{border:1px solid #cbd5e1;border-radius:7px;padding:7px 12px;background:#fff;cursor:pointer} dialog[data-ocs-batch] button[data-emit]{background:#15803d;color:white;border-color:#15803d;font-weight:600} dialog[data-ocs-batch] button:disabled{opacity:.45;cursor:not-allowed} dialog[data-ocs-batch] input:not([type=file]){border:1px solid #cbd5e1;border-radius:5px;padding:5px;max-width:100%} dialog[data-ocs-batch] progress{accent-color:#15803d;height:12px}';p.append(skin);const emit=p.querySelector('[data-emit]'),close=p.querySelector('[data-close]'),progress=p.querySelector('progress'),status=p.querySelector('[data-progress]');let busy=false;const valid=x=>x.note&&x.ready&&x.days.value!==''&&x.days.checkValidity()&&x.due.value&&x.due.value>=date(Number(x.days.value),x.truck?3:null)&&(!x.truck||new Date(x.due.value+'T12:00:00').getDay()===3);const refresh=()=>{emit.disabled=busy||!items.every(valid);status.textContent=items.filter(valid).length+' / '+items.length+' notas prontas';};
+ function batchPanel(items){if(document.querySelector('dialog[data-ocs-batch]'))return;const p=document.createElement('dialog');p.dataset.ocsBatch='1';p.style.cssText='width:min(850px,94vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #cbd5e1;border-radius:12px;background:white;color:#172033';p.innerHTML='<h3>OCS — Emissão de boletos em lote</h3><p>Confira as notas, prazos e vencimentos. Multa 2%, juros 1% a.m. A forma de pagamento será Boleto.</p><div data-rows></div><label>Intervalo (segundos) <input data-delay type="number" min="5" max="120" value="'+ocsNewOptions().nfBatchDelay+'"></label><p data-progress></p><progress max="1" value="0" style="width:100%"></progress><div style="display:flex;gap:12px;margin-top:16px"><button data-emit disabled>Emitir boletos</button><button data-close>Fechar</button></div>';document.body.append(p);p.showModal();const skin=document.createElement('style');skin.textContent='dialog[data-ocs-batch] button{border:1px solid #cbd5e1;border-radius:7px;padding:7px 12px;background:#fff;cursor:pointer} dialog[data-ocs-batch] button[data-emit]{background:#15803d;color:white;border-color:#15803d;font-weight:600} dialog[data-ocs-batch] button:disabled{opacity:.45;cursor:not-allowed} dialog[data-ocs-batch] input:not([type=file]){border:1px solid #cbd5e1;border-radius:5px;padding:5px;max-width:100%} dialog[data-ocs-batch] progress{accent-color:#15803d;height:12px}';p.append(skin);const emit=p.querySelector('[data-emit]'),close=p.querySelector('[data-close]'),progress=p.querySelector('progress'),status=p.querySelector('[data-progress]');let busy=false;const valid=x=>x.note&&x.ready&&x.days.value!==''&&x.days.checkValidity()&&x.due.value&&x.due.value>=date(Number(x.days.value),x.truck?3:null)&&(!x.truck||new Date(x.due.value+'T12:00:00').getDay()===3);const refresh=()=>{emit.disabled=busy||!items.every(valid);status.textContent=items.filter(valid).length+' / '+items.length+' notas prontas';};
  for(const x of items){const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:minmax(140px,1fr) 44px 80px 145px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #ddd';row.innerHTML='<div><strong></strong><div data-status style="font-size:12px"></div></div><button title="Anexar NF" style="font-size:20px">📎</button><input type="number" min="0" max="3650" step="1" placeholder="Dias" disabled><input type="date" disabled><input type="file" accept=".pdf,application/pdf" hidden>';row.querySelector('strong').textContent=x.name;x.status=row.querySelector('[data-status]');x.status.textContent='Aguardando NF';x.attach=row.querySelector('button');x.days=row.querySelector('input[type=number]');x.due=row.querySelector('input[type=date]');const f=row.querySelector('input[type=file]');x.attach.onclick=()=>f.click();x.days.oninput=()=>{x.due.value=x.days.value!==''&&x.days.checkValidity()?date(Number(x.days.value),x.truck?3:null):'';refresh();};x.due.oninput=refresh;f.onchange=async()=>{const file=f.files[0];f.value='';if(!file||busy)return;x.ready=false;x.note=null;x.attach.disabled=true;x.attach.style.color='';x.days.disabled=x.due.disabled=true;x.status.textContent='Lendo e conferindo NF…';refresh();try{const n=await read(file);n.fileName=file.name;const {terms,truck}=await preflight(x,n);x.note=n;x.truck=truck;x.ready=true;x.days.min=truck?15:0;x.days.value=terms.days??'';x.days.disabled=x.due.disabled=false;x.days.oninput();x.attach.style.cssText='font-size:20px;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:6px';x.status.textContent=`NF ${n.number} • R$ ${br(n.gross-n.discount)} • ${terms.source}`;}catch(e){x.status.textContent=e.message;}finally{x.attach.disabled=false;refresh();}};p.querySelector('[data-rows]').append(row);}
  close.onclick=()=>{if(!busy)p.close();};p.addEventListener('cancel',e=>{if(busy)e.preventDefault();});p.addEventListener('close',()=>p.remove());refresh();emit.onclick=async()=>{const delay=p.querySelector('[data-delay]');if(busy||!items.every(valid)||!delay.checkValidity())return;const seconds=Number(delay.value);const worker=window.open('about:blank','ocsBatchWorker806');if(!worker){alert('Permita a abertura de novas guias.');return;}busy=true;emit.disabled=close.disabled=delay.disabled=true;for(const x of items)x.attach.disabled=x.days.disabled=x.due.disabled=true;progress.max=items.length;let done=0;try{for(const x of items){if(worker.closed)throw Error('Guia de emissão fechada.');const id=crypto.randomUUID();const key=batchPrefix+id;localStorage.setItem(key,JSON.stringify({path:x.path,note:x.note,days:Number(x.days.value),due:x.due.value,started:Date.now()}));x.status.textContent='Emitindo / aguardando Cora…';worker.location.href=x.path+'#ocs-batch='+id;let result;try{const until=Date.now()+480000;while(Date.now()<until&&!worker.closed){const raw=localStorage.getItem(key+':result');if(raw){result=JSON.parse(raw);break;}await sleep(1000);}}finally{localStorage.removeItem(key);localStorage.removeItem(key+':result');}if(!result){x.status.textContent='Situação desconhecida — confira a fatura';throw Error('Lote interrompido: emissão sem confirmação.');}x.status.textContent=result.message;x.status.style.color=result.ok?'#15803d':'#b91c1c';if(!result.ok){if(/^Boleto confirmado; falha apenas no download:/.test(result.message)){const retry=document.createElement('button');retry.type='button';retry.textContent='Baixar novamente';x.status.after(retry);retry.onclick=async()=>{retry.disabled=true;const w=window.open('about:blank','ocsBatchRetry808');if(!w){retry.disabled=false;return;}const rid=crypto.randomUUID(),rk=batchPrefix+rid;localStorage.setItem(rk,JSON.stringify({path:x.path,note:x.note,days:Number(x.days.value),due:x.due.value,started:Date.now(),downloadOnly:true}));w.location.href=x.path+'#ocs-batch='+rid;try{const until=Date.now()+480000;while(Date.now()<until&&!w.closed){const raw=localStorage.getItem(rk+':result');if(raw){const r=JSON.parse(raw);x.status.textContent=r.message;x.status.style.color=r.ok?'#15803d':'#b91c1c';if(r.ok){retry.remove();w.close();progress.value=++done;status.textContent=done+' / '+items.length+' downloads concluídos; demais faturas não processadas.';}return;}await sleep(1000);}x.status.textContent='Download sem confirmação; confira manualmente.';}finally{localStorage.removeItem(rk);localStorage.removeItem(rk+':result');retry.disabled=false;}};}throw Error('Lote interrompido para conferência.');}done++;progress.value=done;status.textContent=done+' / '+items.length+' downloads concluídos';if(done<items.length)await sleep(seconds*1000);}status.textContent='Lote concluído: '+done+' downloads concluídos.';worker.close();}catch(e){status.textContent=e.message+' ('+done+'/'+items.length+' concluídos).';}finally{busy=false;close.disabled=false;}};
  }
