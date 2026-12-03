@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.9.40
+// @version      0.9.41
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area/*
@@ -5083,7 +5083,8 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     const b=document.createElement('button');b.type='button';b.className='ocs-nf-list-add';b.dataset.path=urls[0];b.title='Emissão rápida com NF';b.setAttribute('aria-label','Emissão rápida com NF');b.style.cssText='display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff;color:#1d4ed8;cursor:pointer;vertical-align:middle;flex:none;box-shadow:0 1px 2px #0001;padding:0;margin:0 5px 0 0';
     b.style.cssText='display:inline-flex!important;align-items:center;justify-content:center;width:25px;height:25px;border:1px solid #bfdbfe;border-radius:7px;background:#eff6ff;color:#2563eb;cursor:pointer;vertical-align:middle;margin-left:7px;padding:0;flex:none;opacity:1!important;visibility:visible!important';
     b.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM13 2v7h7"/><path d="m12 10-4 6h4l-1 5 5-7h-4z" fill="currentColor" stroke="none"/></svg>';
-    if(!options.nfManual||!options.nfQuick)b.style.setProperty('display','none','important');
+    // v0.9.41: ocultar atalho individual; preservar marcador para seleção em lote.
+    b.hidden=true;b.tabIndex=-1;b.setAttribute('aria-hidden','true');b.style.setProperty('display','none','important');
     const invoice=[...row.querySelectorAll('a[href]')].find(a=>{try{return new URL(a.href).pathname===urls[0]&&/\d{2}\.\d{2}\.\d{2}\./.test(a.textContent)}catch(_){return false}});const cell=invoice?.closest('td')||row.cells[heads.findIndex(h=>/n[.º°]?\s*(da )?fatura/i.test(h))]||row.cells[1];if(invoice)invoice.after(b);else cell.append(b);
    }
   }
