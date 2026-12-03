@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.9.42
+// @version      0.9.43
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area/*
@@ -312,7 +312,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     'use strict';
 
     // Prefere a versão informada pelo gerenciador, com fallback alinhado ao @version.
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.26';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.43';
     const PREFIX = 'ocs0739';
 
     if (window.__OCS_0739__) return;
@@ -470,7 +470,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
         function render() {
             panel.replaceChildren();
             const head=element('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px';
-            head.appendChild(element('h2','⚙ OCS | Configurações'));
+            head.appendChild(element('h2','⚙ OCS | Configurações — v'+VERSION));
             head.appendChild(action('✕',()=>{overlay.hidden=true},true));panel.appendChild(head);
             panel.appendChild(element('div','Gestão financeira, faturas, NFS-e, boletos, CTR e notificações','ocs049-muted'));
             const tabs=element('div',undefined,'ocs049-tabs');
@@ -495,10 +495,9 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                 row(body,'interest','Adicionar juros');
                 body.appendChild(element('div','Ao desligar um recurso, os elementos do OCS correspondentes serão ocultados ou removidos; recursos nativos do site permanecem intactos.','ocs049-muted'));
             } else if(tab==='invoices') {
-                row(body,'nfManual','+ Adicionar NF','Lê o PDF local, confere CPF/CNPJ, valor, ISS retido e vencimento.');
-                row(body,'nfQuick','Emissão rápida pela lista','Atalho nas faturas para cobrar. Requer + Adicionar NF.');
+                row(body,'nfManual','+ Adicionar NF','Disponível dentro da fatura. Lê o PDF local e confere CPF/CNPJ, valor, ISS retido e vencimento.');
                 row(body,'nfCora','Boleto Cora pré-selecionado','Define a seleção inicial na conferência da NF; não emite sem confirmação.');
-                row(body,'nfBatch','Emissão de boletos em lote','Ação para faturas selecionadas, com anexos, progresso e nova tentativa de download.');
+                row(body,'nfBatch','Emissão de boletos em lote','Ação para faturas selecionadas, com anexos, progresso e nova tentativa de download. Não depende dos atalhos individuais visíveis.');
                 const delay=element('label','Intervalo padrão do lote (5–120 segundos)');delay.style.cssText='display:block;margin:14px 0';
                 const n=document.createElement('input');n.type='number';n.min='5';n.max='120';n.step='1';n.value=String(draft.nfBatchDelay);n.style.cssText='display:block;width:100%;margin-top:6px';n.onchange=()=>{draft.nfBatchDelay=Math.min(120,Math.max(5,Math.round(Number(n.value)||5)));n.value=String(draft.nfBatchDelay);};delay.append(n);body.append(delay);
                 body.appendChild(element('div','Regras fixas: MACRO BD, prazo Truck Bus (mínimo 15 dias, quarta-feira), conferência de valores, proteção contra duplicidade, multa Cora 2%, juros 1% a.m. e download renomeado.','ocs049-muted'));
@@ -506,7 +505,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                 row(body,'nfFiscal','Emitir Nota — OCS Remoção','Prepara NFS-e a partir da fatura e MACRO BD; mantém a confirmação nativa da Prefeitura.');
                 row(body,'nfRefresh','Renovar sessão da Prefeitura','A cada 120 segundos: recarga em páginas seguras e consulta em segundo plano durante preenchimento. O servidor pode expirar a sessão.');
                 body.appendChild(element('strong','Regras fiscais e financeiras protegidas'));
-                for(const t of ['Leitura de caçambas com ou sem GG; conferência do total.','Descrição editável, quantidade, endereço fiscal e valor unitário com revisão de divergências.','Município/UF, data atual, versão ISS e alíquota OCS Remoção de 5%; retenção Sim/Não escolhida pelo usuário.','Ao imprimir NFS-e: número de controle, vencimento, ISS retido, Banco Itaú e competência atual.','Repetir atualização financeira sem reemitir a nota; sem boleto Cora neste fluxo.'])body.appendChild(element('p',t,'ocs049-muted'));
+                for(const t of ['Leitura de caçambas com ou sem GG; conferência do total.','Descrição editável; distribuição por endereço da obra e valor unitário, ignorando zeros à esquerda no número do imóvel e itens zerados. Revisão manual em caso de divergência.','Gerenciar MACRO BD: criação e edição de macros, códigos reservados exclusivamente na MACRO BD e identificação pelo endereço dos pedidos. A gravação requer API configurada.','Município/UF, data atual, versão ISS e alíquota OCS Remoção de 5%; retenção Sim/Não escolhida pelo usuário.','Ao imprimir NFS-e: número de controle, vencimento, ISS retido, Banco Itaú e competência atual.','Repetir atualização financeira sem reemitir a nota; sem boleto Cora neste fluxo.'])body.appendChild(element('p',t,'ocs049-muted'));
                 body.appendChild(element('div','As validações e a atualização financeira de uma emissão já iniciada não podem ser desligadas separadamente. O script Itaú independente não é controlado por este painel.','ocs049-muted'));
             } else if(tab==='operational') {
                 body.appendChild(element('div','Seleção rápida sem alterar a ordenação ou a paginação nativa.','ocs049-muted'));
