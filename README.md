@@ -2,9 +2,9 @@
 
 # 🛠️ OCS | Caçambas Online
 
-### Gestão financeira, notificações inteligentes, atendimentos e atalhos de CTR
+### Automação fiscal, financeira e operacional
 
-**Userscript independente para otimizar rotinas operacionais e financeiras no painel de parceiros do Caçambas Online.**
+**Userscript independente desenvolvido para a OCS Remoção de Caçambas, com automação fiscal, integração MACRO BD, gestão financeira, notificações, atendimentos e documentação ambiental.**
 
 <br>
 
@@ -12,9 +12,9 @@
 
 <br>
 
-![Versão](https://img.shields.io/badge/Versão-0.8.08-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/Versão%20publicada-0.9.43-blue?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Tampermonkey-green?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Em%20desenvolvimento-yellow?style=flat-square)
+![Status](https://img.shields.io/badge/Status-0.9.45%20validada-green?style=flat-square)
 ![Licença](https://img.shields.io/badge/Projeto-Independente-lightgrey?style=flat-square)
 
 </div>
@@ -22,6 +22,14 @@
 ---
 
 ## 🚀 Funcionalidades
+
+### 🧾 Automação fiscal e MACRO BD
+
+- Preparação de NFS-e a partir dos dados da fatura e das descrições fiscais.
+- Consulta ao MACRO BD e regras de descrição dos serviços.
+- Painel de configurações fiscais.
+- Atualização do número de controle, vencimento e desconto de ISS quando retido.
+- Na versão 0.9.45 validada: emissão fiscal sem dependência da integração Cora e atualização da conta financeira para Banco Itaú, mesmo com Cora desabilitado.
 
 ### 📊 Gestão financeira
 
@@ -113,7 +121,7 @@ O userscript declara `@updateURL` e `@downloadURL` apontando para o arquivo `OCS
 
 Quando uma versão nova for publicada, o Tampermonkey poderá detectá-la e instalá-la conforme as configurações da extensão. O painel OCS também permite consultar atualizações.
 
-**Para publicar esta versão:** extraia o ZIP, envie `OCS.user.js` e `README.md` para a raiz do repositório, substitua os arquivos anteriores e registre um commit. O ZIP é um pacote de publicação; **não publica automaticamente no GitHub**.
+A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js` na branch `main`, com o número de versão correspondente.
 
 ---
 
@@ -122,7 +130,8 @@ Quando uma versão nova for publicada, o Tampermonkey poderá detectá-la e inst
 | Informação | Detalhes |
 |---|---|
 | Projeto | OCS \| Caçambas Online |
-| Versão | **0.8.08** |
+| Versão publicada | **0.9.43** |
+| Versão validada em testes | **0.9.45** (aguardando publicação) |
 | Tecnologia | JavaScript (userscript) |
 | Gerenciador | Tampermonkey |
 | Sistema-alvo | Caçambas Online — painel de parceiros |
@@ -148,19 +157,12 @@ Quando uma versão nova for publicada, o Tampermonkey poderá detectá-la e inst
 
 | Versão | Alteração principal |
 |---|---|
+| **0.9.45** | Validada em testes: atualização para Banco Itaú sem depender da integração Cora |
+| **0.9.44** | Emissão fiscal independente da tabela de cobranças Cora |
+| **0.9.43** | Painel de configurações e descrições fiscais (versão publicada) |
 | **0.8.08** | Ajustes na emissão rápida de NF e no download do boleto gerado |
 |---|---|
-| **0.7.94** | Ordenação permanece ativa ao trocar de página e reinicia ao mudar de aba |
-
-
-| Versão | Alteração principal |
-|---|---|
-| **0.7.94** | Corrige a contagem de CTRs selecionadas, ignorando caixas auxiliares de dia e cliente |
-
-
-| Versão | Alteração principal |
-|---|---|
-| **0.7.94** | Agrupamento de trocas por cliente e data, mesmo com endereços diferentes |
+| **0.7.94** | Ordenação entre páginas, correção da contagem de CTRs e agrupamento de trocas por cliente e data |
 | **0.7.91** | Retorno à base leve 0.7.78; seleção por dia e por cliente com opções em Configurações |
 | **0.7.78** | Botão Ordenar compacto e ajustes de paginação |
 | **0.7.77** | Ordenação por data com separadores visuais de dia |
@@ -179,7 +181,7 @@ Este é um projeto **independente**, sem vínculo oficial com a plataforma Caça
 
 Algumas funções utilizam recursos nativos do sistema, inclusive a criação e edição de lançamentos financeiros quando acionadas pelo usuário. Confira os dados antes de confirmar operações.
 
-O funcionamento depende da estrutura do site, das permissões, da sessão autenticada e das configurações do navegador. Mudanças na plataforma podem exigir adaptações. A versão 0.8.08 requer validação prática no ambiente real, especialmente na emissão de boletos e downloads.
+O funcionamento depende da estrutura do site, das permissões, da sessão autenticada e das configurações do navegador. Mudanças na plataforma podem exigir adaptações. A versão 0.9.45 foi validada em emissões reais pelo responsável pelo projeto. A disponibilidade das integrações bancárias e as demais operações devem ser verificadas no ambiente de uso.
 
 ---
 
@@ -189,6 +191,6 @@ O funcionamento depende da estrutura do site, das permissões, da sessão autent
 
 **OCS Remoção de Caçambas**
 
-Versão **0.8.08**
+Versão publicada **0.9.43** · Versão validada **0.9.45**
 
 </div>
