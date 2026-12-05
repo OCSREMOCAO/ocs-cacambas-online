@@ -12,9 +12,9 @@
 
 <br>
 
-![Versão](https://img.shields.io/badge/Versão%20publicada-0.9.43-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/Versão-0.9.45-blue?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Tampermonkey-green?style=flat-square)
-![Status](https://img.shields.io/badge/Status-0.9.45%20validada-green?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Estável-green?style=flat-square)
 ![Licença](https://img.shields.io/badge/Projeto-Independente-lightgrey?style=flat-square)
 
 </div>
@@ -29,7 +29,7 @@
 - Consulta ao MACRO BD e regras de descrição dos serviços.
 - Painel de configurações fiscais.
 - Atualização do número de controle, vencimento e desconto de ISS quando retido.
-- Na versão 0.9.45 validada: emissão fiscal sem dependência da integração Cora e atualização da conta financeira para Banco Itaú, mesmo com Cora desabilitado.
+- Na versão 0.9.45: emissão fiscal sem dependência da integração Cora e atualização da conta financeira para Banco Itaú, mesmo com Cora desabilitado.
 
 ### 📊 Gestão financeira
 
@@ -130,8 +130,7 @@ A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js
 | Informação | Detalhes |
 |---|---|
 | Projeto | OCS \| Caçambas Online |
-| Versão publicada | **0.9.43** |
-| Versão validada em testes | **0.9.45** (aguardando publicação) |
+| Versão estável | **0.9.45** |
 | Tecnologia | JavaScript (userscript) |
 | Gerenciador | Tampermonkey |
 | Sistema-alvo | Caçambas Online — painel de parceiros |
@@ -159,7 +158,7 @@ A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js
 |---|---|
 | **0.9.45** | Validada em testes: atualização para Banco Itaú sem depender da integração Cora |
 | **0.9.44** | Emissão fiscal independente da tabela de cobranças Cora |
-| **0.9.43** | Painel de configurações e descrições fiscais (versão publicada) |
+| **0.9.43** | Painel de configurações e descrições fiscais  |
 | **0.8.08** | Ajustes na emissão rápida de NF e no download do boleto gerado |
 |---|---|
 | **0.7.94** | Ordenação entre páginas, correção da contagem de CTRs e agrupamento de trocas por cliente e data |
@@ -191,6 +190,6 @@ O funcionamento depende da estrutura do site, das permissões, da sessão autent
 
 **OCS Remoção de Caçambas**
 
-Versão publicada **0.9.43** · Versão validada **0.9.45**
+Versão **0.9.45**
 
 </div>
