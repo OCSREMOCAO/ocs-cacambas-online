@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.9.43
+// @version      0.9.45
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area/*
@@ -312,7 +312,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     'use strict';
 
     // Prefere a versão informada pelo gerenciador, com fallback alinhado ao @version.
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.43';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.45';
     const PREFIX = 'ocs0739';
 
     if (window.__OCS_0739__) return;
@@ -4801,7 +4801,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
  }
  const fieldLabel={control:'Número de Controle',discount:'Descontos',due:'Data de vencimento',payment:'Forma de Pagamento'};
  const fieldLink=key=>key==='payment'?paymentLink():find(links[key]);
- const activeCharges=()=>chargeRows().filter(r=>!/^(cancelad[oa])$/i.test(r.cells[0].innerText.trim()));
+ const activeCharges=(required=true)=>{const table=chargeTable();if(!table&&!required){if(localStorage.getItem(chargeLock()))throw Error("Emissão de cobrança anterior pendente de conferência.");return [];}return chargeRows(table).filter(r=>!/^(cancelad[oa])$/i.test(r.cells[0].innerText.trim()));};
  const wait=async(fn)=>{for(let i=0;i<60;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,100));}throw Error('Campo nativo não encontrado. Confira a página.');};
  function invoice(){const body=document.body.innerText;const c=body.match(/CPF\/CNPJ\s*([\d.\/-]+)/);const subtotal=body.match(/Subtotal\s*R\$\s*([\d.,]+)/);if(!c||!subtotal)throw Error('Não foi possível conferir CPF/CNPJ e subtotal da fatura.');return {cnpj:digits(c[1]),gross:money(subtotal[1]),discount:money(find(links.discount)?.textContent||'0'),control:find(links.control)?.textContent.trim()};}
  async function openField(key,value,auto=false){
@@ -4969,7 +4969,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
   const read=async()=>{const page=await getEdit(edit.href);const forms=[...page.doc.forms].filter(f=>f.querySelector('[name="transaction[bank_account_id]"]')&&f.querySelector('[name="transaction[accounting_date]"]'));if(forms.length!==1)throw Error('Formulário financeiro não reconhecido.');const f=forms[0], action=safe(f.getAttribute('action'),page.url);if(action.pathname!==target||f.method.toLowerCase()!=='post')throw Error('Rota ou método financeiro divergente.');const data=new FormData(f);const val=k=>String(data.get('transaction['+k+']')??'');if(!exactLabel(val('description')))throw Error('Descrição do lançamento divergente.');const dueFields=[...data.entries()].filter(([k])=>/\[(due_date|due_at|expiration_date|date_due)\]$/.test(k));if(dueFields.length&& !dueFields.some(([,v])=>String(v)===j.steps.find(x=>x.key==='due').value||String(v)===expectedDue(j)))throw Error('Vencimento do lançamento divergente.');const paid=[...data.entries()].filter(([k])=>/\[(paid_at|paid_on|payment_date|paid_date)\]$/.test(k));const cleanStatus=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();const candidates=[...f.querySelectorAll('select')].filter(e=>{const labels=[...e.labels||[]].map(l=>l.textContent).join(' ');const name=cleanStatus(e.name+' '+e.id+' '+labels);return /status|situacao|state/.test(name)||[...e.options].some(o=>cleanStatus(o.textContent)==='pendente');});const states=candidates.map(e=>({name:e.name||e.id||'sem nome',label:cleanStatus(e.selectedOptions?.[0]?.textContent)}));if(states.length!==1||states[0].label!=='pendente'||paid.some(([,v])=>String(v).trim()))throw Error('Situação pendente não confirmada. Campos: '+(states.map(x=>x.name+'='+x.label).join(', ')||'nenhum')+'; data de pagamento preenchida: '+(paid.some(([,v])=>String(v).trim())?'sim':'não')+'.');return {f,data,action,val};};
   const old=await read();if(old.val('bank_account_id')===bank&&old.val('accounting_date')===day)return;
   const account=old.f.querySelector('[name="transaction[bank_account_id]"]');if(![...account.options].some(o=>o.value===bank&&/ita[uú]/i.test(o.textContent)))throw Error('Conta Itaú não confirmada no formulário.');if(!old.data.get('_method')||!old.data.get('authenticity_token'))throw Error('Método ou token do formulário ausente.');
-  validateJob(j);if(!j.steps.every(matches)||activeCharges().length)throw Error('Fatura mudou ou possui cobrança ativa.');
+  validateJob(j);if(!j.steps.every(matches)||activeCharges(j.generate).length)throw Error('Fatura mudou ou possui cobrança ativa.');
   old.data.set('transaction[bank_account_id]',bank);old.data.set('transaction[accounting_date]',day);const body=new URLSearchParams();for(const [k,v] of old.data){if(typeof v!=='string')throw Error('Formulário contém arquivo; edição bloqueada.');body.append(k,v);}
   const response=await fetch(old.action.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest','Accept':'text/javascript, application/javascript, text/html, */*','X-CSRF-Token':String(old.data.get('authenticity_token'))},body,signal:AbortSignal.timeout(15000)});if(!response.ok)throw Error('Salvamento financeiro HTTP '+response.status);const check=await read();if(check.val('bank_account_id')!==bank||check.val('accounting_date')!==day)throw Error('Salvamento financeiro não confirmado.');
  }
@@ -4989,7 +4989,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
      j.pending=false;j.index++;storeJob(j);continue;
     }
     if(matches(step)){j.index++;storeJob(j);continue;}
-    if(activeCharges().length)throw Error('Cobrança existente: alterações bloqueadas.');
+    if(activeCharges(j.generate).length)throw Error('Cobrança existente: alterações bloqueadas.');
     j.pending=true;storeJob(j);await openField(step.key,step.value,true);
    }
    validateJob(j);if(!j.steps.every(matches))throw Error('Conferência final divergente.');
@@ -5029,9 +5029,9 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
    if(!daysValue||!(Number.isInteger(Number(daysValue))&&Number(daysValue)>=(truck?15:0)&&Number(daysValue)<=3650)||!dueValue||dueValue<date(Number(daysValue),truck?3:null)||(truck&&new Date(dueValue+'T12:00:00').getDay()!==3))throw Error('Vencimento inválido.');
    const steps=[];if(generate){if(!paymentLink())throw Error('Forma de pagamento não identificada.');steps.push({key:'payment',value:'Boleto'});}steps.push({key:'control',value:n.number});if(n.discount)steps.push({key:'discount',value:br(n.discount)});steps.push({key:'due',value:dueValue});
    if(generate&&v.discount!==0&&v.discount!==n.discount)throw Error('Desconto existente divergente.');
-   const job={path:location.pathname,generate:generate,fileName:n.fileName,started:Date.now(),cnpj:n.cnpj,gross:n.gross,number:n.number,discount:n.discount,originalDiscount:v.discount,originalControl:v.control,steps,index:0,pending:false};if(generate&&activeCharges().length&&!matches({key:'payment',value:'Boleto'}))throw Error('Já existe cobrança com outra forma de pagamento. Confira ou cancele manualmente antes de gerar boleto.');if(activeCharges().length&&!steps.every(matches))throw Error('Já existe cobrança: alterações automáticas bloqueadas.');if(generate){const row=existing(job);if(row&&!steps.every(matches))throw Error('Boleto existente: não altere os campos da fatura.');if(!row&&localStorage.getItem(chargeLock()))throw Error('Emissão anterior pendente de conferência.');}return job;
+   const job={path:location.pathname,generate:generate,fileName:n.fileName,started:Date.now(),cnpj:n.cnpj,gross:n.gross,number:n.number,discount:n.discount,originalDiscount:v.discount,originalControl:v.control,steps,index:0,pending:false};if(generate&&activeCharges().length&&!matches({key:'payment',value:'Boleto'}))throw Error('Já existe cobrança com outra forma de pagamento. Confira ou cancele manualmente antes de gerar boleto.');if(activeCharges(generate).length&&!steps.every(matches))throw Error('Já existe cobrança: alterações automáticas bloqueadas.');if(generate){const row=existing(job);if(row&&!steps.every(matches))throw Error('Boleto existente: não altere os campos da fatura.');if(!row&&localStorage.getItem(chargeLock()))throw Error('Emissão anterior pendente de conferência.');}return job;
  }
- window.__ocsFiscalPreflight=r=>{const v=invoice();if(v.cnpj!==r.cnpj||v.gross!==r.total||! /n[º°o.]?\s*de controle/i.test(v.control||'')||activeCharges().length||loadJob())throw Error('Fatura divergente, com controle ou cobrança existente.');};
+ window.__ocsFiscalPreflight=r=>{const v=invoice();if(v.cnpj!==r.cnpj||v.gross!==r.total||! /n[º°o.]?\s*de controle/i.test(v.control||'')||activeCharges(false).length||loadJob())throw Error('Fatura divergente, com controle ou cobrança existente.');};
  window.__ocsFiscalApply=(n,days,due)=>{if(invoice().discount!==0&&invoice().discount!==n.discount)throw Error('Desconto existente divergente. Confira manualmente.');const j=buildJob(n,location.pathname,n.cnpj==='05104748000158',days,due,false);j.fiscalFinancial=true;storeJob(j);runJob();};
  async function preview(n){
   const inv=invoice();if(n.cnpj!==inv.cnpj||Math.round(n.gross*100)!==Math.round(inv.gross*100))throw Error('CPF/CNPJ ou valor bruto divergente. Operação bloqueada.');
@@ -5041,7 +5041,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
   panel.querySelector('[data-info]').textContent=`NF ${n.number} | Bruto R$ ${br(n.gross)} | ISS retido R$ ${br(n.discount)} | Líquido previsto R$ ${br(n.gross-n.discount)}`;
   panel.querySelector('[data-source]').textContent=terms.source+(truck?' Regra Truck Bus: mínimo 15 dias, quarta-feira.':'');
   const days=panel.querySelector('[data-days]'),due=panel.querySelector('[data-date]');days.value=terms.days??'';days.required=true;days.min=truck?15:0;const calc=()=>{due.value=days.value&&days.checkValidity()?date(Number(days.value),truck?3:null):'';};days.addEventListener('input',calc);calc();
-  const auto=document.createElement('button');auto.type='button';auto.textContent='Confirmar e aplicar tudo';const gen=panel.querySelector('[data-generate]');gen.onchange=()=>{auto.textContent=gen.checked?'Confirmar, aplicar e gerar/baixar boleto':'Confirmar e aplicar tudo';};gen.checked=ocsNewOptions().nfCora;gen.onchange();auto.style.cssText='display:block;background:#15803d;color:white;padding:10px;border:0;border-radius:5px;margin:8px 0';panel.querySelector('[data-actions]').append(auto);
+  const auto=document.createElement('button');auto.type='button';auto.textContent='Confirmar e aplicar tudo';const gen=panel.querySelector('[data-generate]');gen.onchange=()=>{auto.textContent=gen.checked?'Confirmar, aplicar e gerar/baixar boleto':'Confirmar e aplicar tudo';};gen.checked=!!chargeTable()&&ocsNewOptions().nfCora;gen.disabled=!chargeTable();gen.onchange();auto.style.cssText='display:block;background:#15803d;color:white;padding:10px;border:0;border-radius:5px;margin:8px 0';panel.querySelector('[data-actions]').append(auto);
   auto.onclick=()=>{try{
    const job=buildJob(n,path,truck,days.value,due.value,gen.checked);storeJob(job);panel.close();runJob();
   }catch(e){alert(e.message);}};
