@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "models": [
     {
       "id": "boleto-itau-entrega",
@@ -34,40 +34,210 @@
     {
       "id": "sem-parar",
       "match": [
-        "SEM PARAR INSTITUI"
+        "NOTA FISCAL FATURA DE SERVIÇOS",
+        "Resumo da sua Fatura",
+        "Valor Líquido a Pagar"
       ],
-      "fields": {}
+      "fields": {
+        "cnpj": [
+          "CNPJ/MF:\\s*(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "number": [
+          "N[º°o]\\s*da Nota Fiscal\\s*:\\s*(\\d+)"
+        ],
+        "emission": [
+          "Data de Emissão\\s*:\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "due": [
+          "Data de Vencimento\\s*:\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "value": [
+          "Valor Líquido a Pagar\\s*(?:R\\$\\s*)?([\\d.]+,\\d{2})"
+        ]
+      }
     },
     {
       "id": "nfse-nacional",
       "match": [
-        "DANFSe"
+        "DANFSe",
+        "PRESTADOR / FORNECEDOR"
       ],
-      "fields": {}
+      "fields": {
+        "name": [
+          "Nome / Nome Empresarial\\s+Município / Sigla UF\\s+Código IBGE / CEP\\s+(.+?)\\s{1,}[\\p{L}]+\\s*/\\s*[A-Z]{2}\\s+\\d{7}"
+        ],
+        "cnpj": [
+          "PRESTADOR / FORNECEDOR\\s+.*?(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "number": [
+          "NÚMERO DA NFS-e\\s+(\\d+)",
+          "NÚMERO DA NFS-e\\s+COMPETÊNCIA DA NFS-e\\s+DATA E HORA DA EMISSÃO DA NFS-e\\s+(\\d+)"
+        ],
+        "emission": [
+          "COMPETÊNCIA DA NFS-e\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))",
+          "NÚMERO DA NFS-e\\s+COMPETÊNCIA DA NFS-e\\s+DATA E HORA DA EMISSÃO DA NFS-e\\s+\\d+\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "value": [
+          "VALOR LÍQUIDO DA NFS-e\\s+R\\$\\s*([\\d.]+,\\d{2})",
+          "VALOR LÍQUIDO DA NFS-e\\s+Total do IBS/CBS\\s+VALOR LÍQUIDO DA NFS-e \\+ IBS/CBS\\s+(?:-|R\\$\\s*[\\d.,]+)\\s+R\\$\\s*([\\d.]+,\\d{2})"
+        ],
+        "description": [
+          "Descrição do Serviço\\s+(.+?)\\s+TRIBUTAÇÃO MUNICIPAL"
+        ]
+      }
     },
     {
       "id": "nfse-municipal",
       "match": [
-        "PRESTADOR DE SERVIÇOS"
+        "PRESTADOR DE SERVIÇOS",
+        "DISCRIMINAÇÃO DE SERVIÇOS"
       ],
       "fields": {
         "number": [
-          "Número da Nota\\s*(\\d+)"
+          "Número da Nota\\s*(\\d+)",
+          "Número da Nota\\s+Data e Hora de Emissão\\s+Código de Verificação\\s+(?:\\S+\\s+)?(\\d{1,12})\\s+\\d{2}/"
         ],
         "emission": [
-          "Data e Hora de Emissão\\s*(\\d{2}/\\d{2}/\\d{4})"
+          "Data e Hora de Emissão\\s*(\\d{2}/\\d{2}/\\d{4})",
+          "Número da Nota\\s+Data e Hora de Emissão\\s+Código de Verificação\\s+(?:\\S+\\s+)?\\d{1,12}\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
         ],
         "value": [
           "VALOR TOTAL DO SERVIÇO\\s*=\\s*R\\$\\s*([\\d.]+,\\d{2})"
+        ],
+        "cnpj": [
+          "PRESTADOR DE SERVIÇOS\\s+.*?(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "name": [
+          "Nome/Razão Social:\\s*(?!\\s*(?:Endereço|CPF/CNPJ|Inscrição Municipal):)([^:]+?)\\s+Endereço:"
+        ],
+        "description": [
+          "DISCRIMINAÇÃO DE SERVIÇOS\\s+(.+?)(?:Dados bancários|VALOR TOTAL DO SERVIÇO)"
+        ]
+      }
+    },
+    {
+      "id": "danfe-duplicata",
+      "match": [
+        "DANFE",
+        "RECEBEMOS DE",
+        "FATURA/DUPLICATA"
+      ],
+      "fields": {
+        "name": [
+          "RECEBEMOS DE\\s+(.+?)\\s+OS PRODUTOS"
+        ],
+        "cnpj": [
+          "INSCRIÇÃO ESTADUAL\\s+.*?(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "number": [
+          "FATURA/DUPLICATA\\s+(\\d+)/\\d+"
+        ],
+        "emission": [
+          "EMITIDA EM:\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))",
+          "PROTOCOLO DE AUTORIZAÇÃO DE USO\\s+\\d+\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "value": [
+          "VALOR TOTAL DA NOTA\\s*(?:R\\$\\s*)?([\\d.]+,\\d{2})",
+          "FATURA/DUPLICATA\\s+\\d+/\\d+\\s*-\\s*([\\d.]+,\\d{2})"
+        ],
+        "description": [
+          "\\d{8,14}\\s*-\\s*([^\\[]+?)\\s+\\[NCM"
+        ],
+        "due": [
+          "FATURA/DUPLICATA\\s+\\d+/\\d+\\s*-\\s*[\\d.,]+\\s*-\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ]
+      }
+    },
+    {
+      "id": "danfe-simplifique",
+      "match": [
+        "DANFE",
+        "SISTEMA EMISSOR DA NFE:\\s*SIMPLIFIQUE"
+      ],
+      "fields": {
+        "name": [
+          "RECEBEMOS DE\\s+(.+?)\\s+OS PRODUTOS"
+        ],
+        "cnpj": [
+          "INSCRIÇÃO ESTADUAL\\s+.*?(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "number": [
+          "NF-e\\s+N[º°o]\\s*:?\\s*([\\d.]+)",
+          "RECEBEDOR\\s+(\\d+)\\s+\\d+\\s+RECEBEMOS DE",
+          "N[º°o]\\s*:?\\s*([\\d.]+)"
+        ],
+        "emission": [
+          "EMITIDA EM:\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))",
+          "PROTOCOLO DE AUTORIZAÇÃO DE USO\\s+\\d+\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "value": [
+          "VALOR TOTAL DA NOTA\\s*(?:R\\$\\s*)?([\\d.]+,\\d{2})"
+        ],
+        "description": [
+          "VALOR DOS TRIBUTOS\\s+\\d+\\s+(.+?)\\s+(?:\\.\\s+)?\\[NCM"
+        ]
+      }
+    },
+    {
+      "id": "danfe-combustivel",
+      "match": [
+        "DANFE",
+        "RECEBEMOS DE",
+        "VENDA DE COMBUSTIVEL"
+      ],
+      "fields": {
+        "name": [
+          "RECEBEMOS DE\\s+(.+?)\\s+OS PRODUTOS"
+        ],
+        "cnpj": [
+          "INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO\\s+CNPJ / CPF\\s+CHAVE DE ACESSO\\s+\\d+\\s+\\d+\\s+(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "number": [
+          "NF-e\\s+N[º°o]\\s*:?\\s*([\\d.]+)",
+          "RECEBEDOR\\s+(\\d+)\\s+\\d+\\s+RECEBEMOS DE",
+          "N[º°o]\\s*:?\\s*([\\d.]+)"
+        ],
+        "emission": [
+          "EMITIDA EM:\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))",
+          "PROTOCOLO DE AUTORIZAÇÃO DE USO\\s+\\d+\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "value": [
+          "VALOR TOTAL DA NOTA\\s*(?:R\\$\\s*)?([\\d.]+,\\d{2})"
+        ],
+        "description": [
+          "VALOR DOS TRIBUTOS\\s+(?:[\\d.,%]+\\s+|[A-Z]\\s+)+([\\p{L}][\\p{L}\\d ]+?)\\s+(?=ONU|NCM|CST)"
         ]
       }
     },
     {
       "id": "danfe",
       "match": [
-        "RECEBEMOS DE.*DANFE|DANFE.*RECEBEMOS DE"
+        "DANFE",
+        "RECEBEMOS DE"
       ],
-      "fields": {}
+      "fields": {
+        "name": [
+          "RECEBEMOS DE\\s+(.+?)\\s+OS PRODUTOS"
+        ],
+        "cnpj": [
+          "INSCRIÇÃO ESTADUAL\\s+.*?(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}|\\d{14})"
+        ],
+        "number": [
+          "NF-e\\s+N[º°o]\\s*:?\\s*([\\d.]+)",
+          "RECEBEDOR\\s+(\\d+)\\s+\\d+\\s+RECEBEMOS DE",
+          "N[º°o]\\s*:?\\s*([\\d.]+)"
+        ],
+        "emission": [
+          "EMITIDA EM:\\s*(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))",
+          "PROTOCOLO DE AUTORIZAÇÃO DE USO\\s+\\d+\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
+        ],
+        "value": [
+          "VALOR TOTAL DA NOTA\\s*(?:R\\$\\s*)?([\\d.]+,\\d{2})"
+        ],
+        "description": [
+          "VALOR DOS TRIBUTOS\\s+(?:\\d+\\s+)?(.+?)\\s+(?:\\[NCM|CST|CSOSN)"
+        ]
+      }
     },
     {
       "id": "boletos",
