@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "models": [
     {
       "id": "danfe-duplicata-ibs",
@@ -97,6 +97,7 @@
       ],
       "fields": {
         "name": [
+          "PRESTADOR\\s*/\\s*FORNECEDOR\\s+(?:(?!TOMADOR\\s*/\\s*ADQUIRENTE).)*?Nome\\s*/\\s*Nome Empresarial\\s+((?!Município\\s*/)[\\p{L}\\d][\\p{L}\\d .,&'’()/-]{1,180}?)\\s+Município\\s*/\\s*Sigla UF",
           "Nome / Nome Empresarial\\s+Município / Sigla UF\\s+Código IBGE / CEP\\s+(.+?)\\s{1,}[\\p{L}]+\\s*/\\s*[A-Z]{2}\\s+\\d{7}"
         ],
         "cnpj": [
@@ -107,6 +108,8 @@
           "NÚMERO DA NFS-e\\s+COMPETÊNCIA DA NFS-e\\s+DATA E HORA DA EMISSÃO DA NFS-e\\s+(\\d+)"
         ],
         "emission": [
+          "DATA E HORA DA EMISSÃO DA NFS-e\\s+(\\d{2}/\\d{2}/\\d{4})\\s+\\d{2}:\\d{2}",
+          "NÚMERO DA NFS-e\\s+COMPETÊNCIA DA NFS-e\\s+DATA E HORA DA EMISSÃO DA NFS-e\\s+\\d+\\s+\\d{2}/\\d{2}/\\d{4}\\s+(\\d{2}/\\d{2}/\\d{4})",
           "COMPETÊNCIA DA NFS-e\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))",
           "NÚMERO DA NFS-e\\s+COMPETÊNCIA DA NFS-e\\s+DATA E HORA DA EMISSÃO DA NFS-e\\s+\\d+\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))"
         ],
