@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "version": "1.0.1",
+  "models": [
+    {
+      "id": "boleto-itau-entrega",
+      "match": [
+        "341-7",
+        "Comprovante de Entrega",
+        "Endereço do Beneficiário",
+        "NF SERV:\\s*\\d+"
+      ],
+      "fields": {
+        "name": [
+          "(?<=\\s)([\\p{L}][\\p{L}\\d .&’\\x27()/-]{1,100}?\\b(?:LTDA|EIRELI|S/A|EPP|ME))\\s+\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2}\\s+Endereço do Beneficiário"
+        ],
+        "cnpj": [
+          "(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2})\\s+Endereço do Beneficiário"
+        ],
+        "number": [
+          "NF SERV:\\s*(\\d+)"
+        ],
+        "emission": [
+          "Data Documento\\s+(\\d{2}/\\d{2}/(?:\\d{4}|\\d{2}))\\s+\\d+/"
+        ],
+        "due": [
+          "Vencimento\\s+(\\d{2}/\\d{2}/\\d{4})\\s+Valor do Documento"
+        ],
+        "value": [
+          "Valor do Documento\\s+([\\d.]+,\\d{2})"
+        ]
+      }
+    },
+    {
+      "id": "sem-parar",
+      "match": [
+        "SEM PARAR INSTITUI"
+      ],
+      "fields": {}
+    },
+    {
+      "id": "nfse-nacional",
+      "match": [
+        "DANFSe"
+      ],
+      "fields": {}
+    },
+    {
+      "id": "nfse-municipal",
+      "match": [
+        "PRESTADOR DE SERVIÇOS"
+      ],
+      "fields": {
+        "number": [
+          "Número da Nota\\s*(\\d+)"
+        ],
+        "emission": [
+          "Data e Hora de Emissão\\s*(\\d{2}/\\d{2}/\\d{4})"
+        ],
+        "value": [
+          "VALOR TOTAL DO SERVIÇO\\s*=\\s*R\\$\\s*([\\d.]+,\\d{2})"
+        ]
+      }
+    },
+    {
+      "id": "danfe",
+      "match": [
+        "RECEBEMOS DE.*DANFE|DANFE.*RECEBEMOS DE"
+      ],
+      "fields": {}
+    },
+    {
+      "id": "boletos",
+      "match": [
+        "Benefici[aá]rio.*Nosso Número|Nosso Número.*Benefici[aá]rio"
+      ],
+      "fields": {}
+    }
+  ]
+}
