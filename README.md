@@ -12,9 +12,10 @@
 
 <br>
 
-![Versão](https://img.shields.io/badge/Versão-0.9.45-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/Versão-0.9.83-blue?style=flat-square)
+![Biblioteca fiscal](https://img.shields.io/badge/Biblioteca%20fiscal-1.0.5-blue?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Tampermonkey-green?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Estável-green?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Publicado-blue?style=flat-square)
 ![Licença](https://img.shields.io/badge/Projeto-Independente-lightgrey?style=flat-square)
 
 </div>
@@ -38,6 +39,19 @@
 - ✅ Duplicação de lançamentos com identificação `[DUPLICATA]` e situação pendente
 - ✅ Preparação de lançamentos de juros
 - ✅ Acesso rápido aos anexos das transações
+
+### 📑 Importação de documentos fiscais e despesas
+
+- Leitura assistida de PDFs de notas fiscais, DANFE, boletos e faturas de serviços.
+- Identificação de fornecedor, CNPJ, número do documento, emissão, valor e vencimento quando disponível.
+- Biblioteca fiscal externa com modelos declarativos JSON, atualizável independentemente do userscript.
+- Descrição do lançamento baseada no campo **Informações Adicionais** do cadastro do fornecedor; permanece vazia quando não preenchido.
+- Fluxo de salvamento, reabertura do lançamento e anexação do PDF, com verificações para evitar duplicidade.
+- Suporte ao modelo NFS-e São Paulo com IBS/CBS na biblioteca 1.0.5. O vencimento tributário não deve ser usado como vencimento financeiro.
+
+A biblioteca contém regras genéricas de leitura, sem PDFs ou dados específicos de clientes. Confira os campos extraídos antes de salvar. O novo modelo municipal ainda requer validação prática.
+
+[Consultar biblioteca fiscal](biblioteca-fiscal/manifest.json)
 
 ### 📋 Atendimentos e produtividade
 
@@ -121,7 +135,7 @@ O userscript declara `@updateURL` e `@downloadURL` apontando para o arquivo `OCS
 
 Quando uma versão nova for publicada, o Tampermonkey poderá detectá-la e instalá-la conforme as configurações da extensão. O painel OCS também permite consultar atualizações.
 
-A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js` na branch `main`, com o número de versão correspondente.
+A publicação de uma nova versão do userscript exige a atualização de `OCS.user.js` na branch `main`, com o número de versão correspondente. A biblioteca fiscal em `biblioteca-fiscal/manifest.json` possui versionamento independente e pode receber novos modelos sem alterar o userscript.
 
 ---
 
@@ -130,7 +144,8 @@ A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js
 | Informação | Detalhes |
 |---|---|
 | Projeto | OCS \| Caçambas Online |
-| Versão estável | **0.9.45** |
+| Versão publicada | **0.9.83** |
+| Biblioteca fiscal | **1.0.5** |
 | Tecnologia | JavaScript (userscript) |
 | Gerenciador | Tampermonkey |
 | Sistema-alvo | Caçambas Online — painel de parceiros |
@@ -156,11 +171,14 @@ A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js
 
 | Versão | Alteração principal |
 |---|---|
+| **0.9.83** | Leitura de NFS-e São Paulo e ajustes na importação fiscal |
+| **0.9.82** | Correção da reabertura do lançamento para anexar o PDF após salvar |
+| **0.9.80–0.9.81** | Descrição baseada no cadastro do fornecedor e ajustes no salvamento |
+| **0.9.77** | Integração com biblioteca fiscal externa e leitura de documentos |
 | **0.9.45** | Validada em testes: atualização para Banco Itaú sem depender da integração Cora |
 | **0.9.44** | Emissão fiscal independente da tabela de cobranças Cora |
 | **0.9.43** | Painel de configurações e descrições fiscais  |
 | **0.8.08** | Ajustes na emissão rápida de NF e no download do boleto gerado |
-|---|---|
 | **0.7.94** | Ordenação entre páginas, correção da contagem de CTRs e agrupamento de trocas por cliente e data |
 | **0.7.91** | Retorno à base leve 0.7.78; seleção por dia e por cliente com opções em Configurações |
 | **0.7.78** | Botão Ordenar compacto e ajustes de paginação |
@@ -171,6 +189,15 @@ A publicação de uma nova versão exige a atualização do arquivo `OCS.user.js
 | **0.7.62** | Remoção do download de comprovante do pedido |
 | **0.7.58** | Exibição individual e múltipla de CTRs |
 | **0.7.49** | Painel de configurações e consulta de atualizações |
+
+---
+
+## Histórico da biblioteca fiscal
+
+| Versão | Alteração |
+|---|---|
+| **1.0.5** | Modelo NFS-e São Paulo IBS/CBS, sem inferir vencimento financeiro |
+| **1.0.4** | Regras de identificação de NFS-e e demais modelos fiscais |
 
 ---
 
@@ -190,6 +217,6 @@ O funcionamento depende da estrutura do site, das permissões, da sessão autent
 
 **OCS Remoção de Caçambas**
 
-Versão **0.9.45**
+Versão **0.9.83** · Biblioteca fiscal **1.0.5**
 
 </div>
