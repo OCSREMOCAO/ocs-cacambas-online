@@ -1,7 +1,40 @@
 {
   "schema": 1,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "models": [
+    {
+      "id": "danfe-duplicata-ibs",
+      "match": [
+        "DANFE",
+        "FATURA/DUPLICATA\\s+\\d+/\\d+\\s*-",
+        "DADOS DOS PRODUTOS/SERVIÇOS",
+        "TOTAL DO IBS"
+      ],
+      "fields": {
+        "name": [
+          "RECEBEMOS DE\\s+(.+?)\\s+OS PRODUTOS"
+        ],
+        "cnpj": [
+          "VENDAS\\s+SUBS\\.?\\s*TRIB\\.?\\s+\\d+\\s+(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2})",
+          "INSCRIÇÃO ESTADUAL\\s+INSCR\\.?\\s*ESTADUAL DO SUBST\\.?\\s*TRIBUT\\.?\\s+CNPJ\\s+\\d+\\s+(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2})"
+        ],
+        "number": [
+          "FATURA/DUPLICATA\\s+(\\d+)/\\d+"
+        ],
+        "emission": [
+          "PROTOCOLO DE AUTORIZAÇÃO DE USO\\s+\\d+\\s+(\\d{2}/\\d{2}/\\d{4})"
+        ],
+        "due": [
+          "FATURA/DUPLICATA\\s+\\d+/\\d+\\s*-\\s*[\\d.,]+\\s*-\\s*(\\d{2}/\\d{2}/\\d{4})"
+        ],
+        "value": [
+          "FATURA/DUPLICATA\\s+\\d+/\\d+\\s*-\\s*([\\d.]+,\\d{2})"
+        ],
+        "description": [
+          "\\b\\d{8,14}\\s*-\\s*([^\\[]+?)\\s*\\[NCM"
+        ]
+      }
+    },
     {
       "id": "boleto-itau-entrega",
       "match": [
