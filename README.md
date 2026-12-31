@@ -4,6 +4,8 @@
 
 ### Automação fiscal, financeira e operacional
 
+**Versão atual: 0.9.84 · Biblioteca fiscal: 1.0.5**
+
 **Userscript independente desenvolvido para a OCS Remoção de Caçambas, com automação fiscal, integração MACRO BD, gestão financeira, notificações, atendimentos e documentação ambiental.**
 
 <br>
@@ -12,7 +14,7 @@
 
 <br>
 
-![Versão](https://img.shields.io/badge/Versão-0.9.84-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/Vers%C3%A3o-0.9.84-blue?style=flat-square&cacheSeconds=300)
 ![Biblioteca fiscal](https://img.shields.io/badge/Biblioteca%20fiscal-1.0.5-blue?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Tampermonkey-green?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Publicado-blue?style=flat-square)
@@ -30,7 +32,16 @@
 - Consulta ao MACRO BD e regras de descrição dos serviços.
 - Painel de configurações fiscais.
 - Atualização do número de controle, vencimento e desconto de ISS quando retido.
-- Na versão 0.9.45: emissão fiscal sem dependência da integração Cora e atualização da conta financeira para Banco Itaú, mesmo com Cora desabilitado.
+- Emissão fiscal sem dependência da integração Cora e atualização da conta financeira para Banco Itaú, mesmo com Cora desabilitado.
+- Renovação assistida da sessão da Prefeitura, quando habilitada, sem garantia contra expiração pelo servidor.
+- Confirmação final da emissão na interface nativa da Prefeitura.
+
+### 🗂️ MACRO BD e cadastro de clientes
+
+- Botão **MACRO BD** na fatura para gerenciamento assistido, mediante configuração da integração e autorização do usuário.
+- Campos opcionais de prazo de faturamento e periodicidade de medição (mensal, quinzenal, semanal ou por pedido).
+- Preenchimento das informações adicionais no cadastro, preservando as demais observações.
+- Fluxo de novo pedido com gravação condicionada à confirmação do pedido.
 
 ### 📊 Gestão financeira
 
@@ -87,12 +98,24 @@ A biblioteca contém regras genéricas de leitura, sem PDFs ou dados específico
 
 ### 🎨 Aparência
 
-Visual original ou seis temas avançados: **Atlas, Grafite e âmbar, Titânio, Esmeralda, Ônix e Cobalto**. Cada tema modifica cores e acabamento de botões, campos, abas, menus e cartões, preservando o conteúdo e as funções do sistema. Preferências antigas de temas removidos retornam ao visual original.
+Em **Configurações → Aparência**, escolha uma das sete opções:
+
+| Tema | Estilo |
+|---|---|
+| Visual original | Aparência nativa do sistema |
+| Atlas | Botões arredondados e brilho suave |
+| Grafite e âmbar | Cantos retos e acabamento fosco |
+| Titânio | Relevo metálico e campos estruturados |
+| Esmeralda | Botões ovais e cartões elevados |
+| Ônix | Contraste e contornos geométricos |
+| Cobalto | Abas destacadas e acabamento tecnológico |
+
+A preferência é aplicada imediatamente e compartilhada entre abas abertas. Os antigos temas simples e minimalistas foram removidos; preferências incompatíveis retornam ao visual original. Os quatro novos temas ainda requerem conferência visual no sistema.
 
 ### ⚙️ Configurações
 
 - ✅ Acesso pelo ícone de ferramentas na barra lateral
-- ✅ Preferências para notificações, recursos financeiros, atendimentos e CTR
+- ✅ Abas Geral, Aparência, Financeiro, Faturas e boletos, NFS-e, Atendimentos, CTR e Atualizações
 - ✅ Aba **Atendimentos** para ativar ou desativar separadamente a seleção por dia e por cliente
 - ✅ Consulta de novas versões publicadas no GitHub
 - ✅ Preferências armazenadas localmente no navegador
@@ -184,7 +207,7 @@ A publicação de uma nova versão do userscript exige a atualização de `OCS.u
 | **0.9.44** | Emissão fiscal independente da tabela de cobranças Cora |
 | **0.9.43** | Painel de configurações e descrições fiscais  |
 | **0.8.08** | Ajustes na emissão rápida de NF e no download do boleto gerado |
-| **0.7.94** | Ordenação entre páginas, correção da contagem de CTRs e agrupamento de trocas por cliente e data |
+| **0.7.94** | Agrupamento de trocas por cliente e data e ajustes de CTRs |
 | **0.7.91** | Retorno à base leve 0.7.78; seleção por dia e por cliente com opções em Configurações |
 | **0.7.78** | Botão Ordenar compacto e ajustes de paginação |
 | **0.7.77** | Ordenação por data com separadores visuais de dia |
@@ -212,7 +235,7 @@ Este é um projeto **independente**, sem vínculo oficial com a plataforma Caça
 
 Algumas funções utilizam recursos nativos do sistema, inclusive a criação e edição de lançamentos financeiros quando acionadas pelo usuário. Confira os dados antes de confirmar operações.
 
-O funcionamento depende da estrutura do site, das permissões, da sessão autenticada e das configurações do navegador. Mudanças na plataforma podem exigir adaptações. A versão 0.9.45 foi validada em emissões reais pelo responsável pelo projeto. A disponibilidade das integrações bancárias e as demais operações devem ser verificadas no ambiente de uso.
+O funcionamento depende da estrutura do site, das permissões, da sessão autenticada e das configurações do navegador. Mudanças na plataforma podem exigir adaptações. A disponibilidade das integrações bancárias e as demais operações devem ser verificadas no ambiente de uso.
 
 ---
 
