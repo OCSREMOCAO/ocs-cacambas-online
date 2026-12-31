@@ -10,7 +10,7 @@
 
 <br>
 
-[![Instalar no Tampermonkey](https://img.shields.io/badge/INSTALAR%20OCS-008000?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/OCSREMOCAO/ocs-cacambas-online/main/OCS.user.js?v=0.9.84)
+[![Instalar no Tampermonkey](https://img.shields.io/badge/INSTALAR%20OCS-008000?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/OCSREMOCAO/ocs-cacambas-online/f3bec5eabeb5b90318d79d14b7667c930738d1cd/OCS.user.js)
 
 <br>
 
@@ -130,7 +130,7 @@ A preferência é aplicada imediatamente e compartilhada entre abas abertas. Os 
 
 <div align="center">
 
-[![INSTALAR OCS](https://img.shields.io/badge/INSTALAR%20OCS-008000?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/OCSREMOCAO/ocs-cacambas-online/main/OCS.user.js?v=0.9.84)
+[![INSTALAR OCS](https://img.shields.io/badge/INSTALAR%20OCS-008000?style=for-the-badge&logo=tampermonkey&logoColor=white)](https://raw.githubusercontent.com/OCSREMOCAO/ocs-cacambas-online/f3bec5eabeb5b90318d79d14b7667c930738d1cd/OCS.user.js)
 
 </div>
 
