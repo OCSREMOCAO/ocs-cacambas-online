@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OCS | Caçambas Online
 // @namespace    OCS-CacambasOnline
-// @version      0.9.83
+// @version      0.9.84
 // @author       Tarcisio
 // @description  Gestão financeira, anexos, indicadores, filtros, juros, duplicatas e notificações inteligentes de pagamentos e atendimentos.
 // @match        https://app.cacambasonline.com/partner_area
@@ -327,7 +327,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     'use strict';
 
     // Prefere a versão informada pelo gerenciador, com fallback alinhado ao @version.
-    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.83';
+    const VERSION = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '0.9.84';
     const PREFIX = 'ocs0739';
 
     if (window.__OCS_0739__) return;
@@ -341,18 +341,22 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
     const OCS_THEME_STYLE = 'ocs-appearance-css';
     const OCS_THEMES = Object.freeze({
         original: {name:'Visual original', description:'Usa a aparência padrão do sistema.'},
-        teal: {name:'Azul-petróleo', description:'Tons frios no cabeçalho, menu e fundo.', colors:['#123b46','#165465','#eef5f7','#f4f9fa','#fff','#cedee2','#233940','#50636d']},
-        blue: {name:'Azul clássico', description:'Cabeçalho marinho e superfícies em azul suave.', colors:['#183054','#24528d','#eff4fb','#f6f8fd','#fff','#cbd9ed','#1f3351','#536681']},
-        olive: {name:'Verde oliva', description:'Verde discreto com fundo em tons naturais.', colors:['#2e402a','#3e5d32','#f0f4eb','#f7faf3','#fff','#d0dbc9','#2d3b29','#54684d']},
+
+
+
         atlas: {name:'Atlas', description:'Botões arredondados com brilho suave, campos curvos e abas com indicador azul.', advanced:true, colors:['#182d49','#245480','#e9f1f8','#f2f7fc','#fff','#c3d5e7','#1c344c','#4c6176']},
         graphite: {name:'Grafite e âmbar', description:'Botões de cantos retos com acabamento fosco, campos delineados e detalhes em âmbar.', advanced:true, colors:['#27292d','#78500d','#efeeeb','#f7f5f0','#fffdf8','#d7d1c6','#312a20','#60574a']},
-        paper: {name:'Papel', description:'Branco e preto, botões com contorno fino, abas sublinhadas e ícones redesenhados com traços finos.', minimal:true, colors:['#202328','#30363b','#f5f5f3','#fafaf8','#fff','#d4d7d8','#212529','#545a61']},
-        mineral: {name:'Mineral', description:'Superfícies em areia, botões ovais, abas suaves e ícones redesenhados com traços arredondados.', minimal:true, colors:['#34483f','#365747','#eeeae2','#f6f3ea','#fffdf8','#d8d1c4','#283930','#556458']}
+
+
+        titanium: {name:'Titânio', description:'Acabamento metálico, relevo discreto e campos estruturados.', advanced:true, colors:['#293746','#52677e','#e8edf2','#f2f5f8','#fff','#c4cdd7','#243344','#526171']},
+        emerald: {name:'Esmeralda', description:'Botões ovais, cartões elevados e abas suaves.', advanced:true, colors:['#123d35','#08765c','#e8f5ef','#f1faf5','#fff','#bedbd0','#193e34','#47665b']},
+        onyx: {name:'Ônix', description:'Contraste elevado, acabamento geométrico e contornos definidos.', advanced:true, colors:['#171923','#5145a5','#eeedf7','#f6f5fc','#fff','#ccc8e2','#242337','#59556e']},
+        cobalt: {name:'Cobalto', description:'Visual tecnológico, abas destacadas e botões modernos.', advanced:true, colors:['#142b60','#245dcc','#eaf0ff','#f3f6ff','#fff','#c1d0f0','#20335b','#4c6084']}
     });
     function readOCSTheme() {
         try {
             const selected = localStorage.getItem(OCS_THEME_KEY);
-            if (selected === null && localStorage.getItem(OCS_LEGACY_THEME_KEY) === 'true') return 'teal';
+            if (selected === null && localStorage.getItem(OCS_LEGACY_THEME_KEY) === 'true') return 'original';
             return Object.hasOwn(OCS_THEMES, selected) ? selected : 'original';
         } catch (_) { return 'original'; }
     }
@@ -525,6 +529,25 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                 border-color:${border};
             }
         `;
+        const profiles = {
+            titanium:{radius:'.4rem',field:'.35rem',card:'.5rem',shadow:'0 2px 4px #29374630,inset 0 1px 0 #ffffff55',gradient:'linear-gradient(180deg,#ffffff38,transparent 48%,#00000010)',tab:'inset 0 -3px '+accent},
+            emerald:{radius:'999px',field:'.85rem',card:'1.1rem',shadow:'0 4px 9px #123d3528',gradient:'linear-gradient(135deg,#ffffff24,transparent)',tab:'inset 0 -3px '+accent},
+            onyx:{radius:'.12rem',field:'.15rem',card:'.25rem',shadow:'inset 0 0 0 1px #ffffff30,2px 2px 0 #17192335',gradient:'none',tab:'inset 3px 0 '+accent},
+            cobalt:{radius:'.55rem',field:'.45rem',card:'.7rem',shadow:'0 3px 0 #142b6040,0 5px 10px #245dcc20',gradient:'linear-gradient(115deg,#ffffff30,transparent 70%)',tab:'inset 0 -4px '+accent}
+        };
+        const profile = profiles[selected];
+        const customControls = profile ? `
+            ${ungrouped} {border-radius:${profile.radius} !important}
+            ${interactive} {background-image:${profile.gradient} !important;box-shadow:${profile.shadow} !important}
+            ${interactive}:hover {box-shadow:${profile.shadow},0 0 0 2px ${accent}55 !important}
+            ${interactive}:active {box-shadow:inset 0 2px 4px ${nav}55 !important}
+            #page-content .card:not(a,[class*="bg-"]) {border-radius:${profile.card};box-shadow:${profile.shadow}}
+            #page-content .form-control:not(:disabled,[readonly]),#page-content .select2-selection {border-radius:${profile.field};border-color:${border}}
+            #page-content .nav-tabs .nav-link.active:not([class*="bg-"]) {border-radius:${profile.field} ${profile.field} 0 0;box-shadow:${profile.tab}}
+            #page-content .dropdown-menu {border-radius:${profile.field}}
+            #nav_drawer_default .navdrawer-content .nav-link {border-radius:0 ${profile.field} ${profile.field} 0}
+            #ocs049-panel :is(.ocs049-tab,.ocs049-btn,.ocs049-theme-choice) {border-radius:${profile.field}}
+        ` : '';
         const advanced = theme.advanced ? `
             #header-area {background-image:linear-gradient(112deg,${nav},${accent}) !important}
             #nav_drawer_default .navdrawer-content .nav-link {
@@ -554,6 +577,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                 border-radius:.65rem;
                 box-shadow:0 6px 20px ${nav}1a;
             }
+            ${customControls}
         ` : '';
         const paper = selected === 'paper';
         const minimal = theme.minimal ? `
@@ -681,7 +705,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                 --ocs-macro-background:${tint};
                 --ocs-macro-hover:${canvas};
                 --ocs-macro-border:${border};
-                --ocs-macro-radius:${selected === 'mineral' ? '999px' : paper || selected === 'graphite' ? '.25rem' : '.55rem'};
+                --ocs-macro-radius:${profile?.radius || (selected === 'graphite' ? '.25rem' : '.55rem')};
             }
             ${advanced}
             ${minimal}
@@ -925,7 +949,7 @@ if(location.origin === "https://nfe.prefeitura.sp.gov.br") { fiscalPilot(); } el
                     group.appendChild(line);
                 }
                 addThemeChoice(body,'original');
-                for(const [title,category] of [['Temas simples','simple'],['Temas avançados','advanced'],['Temas minimalistas','minimal']]) {
+                for(const [title,category] of [['Temas avançados','advanced']]) {
                     const group=element('fieldset',undefined,'ocs049-theme-group');
                     group.appendChild(element('legend',title));
                     for(const [key,theme] of Object.entries(OCS_THEMES)) {
