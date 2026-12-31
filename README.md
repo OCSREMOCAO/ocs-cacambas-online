@@ -12,7 +12,7 @@
 
 <br>
 
-![Versão](https://img.shields.io/badge/Versão-0.9.83-blue?style=flat-square)
+![Versão](https://img.shields.io/badge/Versão-0.9.84-blue?style=flat-square)
 ![Biblioteca fiscal](https://img.shields.io/badge/Biblioteca%20fiscal-1.0.5-blue?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Tampermonkey-green?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Publicado-blue?style=flat-square)
@@ -85,6 +85,10 @@ A biblioteca contém regras genéricas de leitura, sem PDFs ou dados específico
 
 > **Importante:** o intervalo controla somente a abertura das guias; o script não confirma a conclusão dos downloads. O OCS exibe as CTRs; não gera nem baixa automaticamente os PDFs. O botão de download do comprovante do pedido foi removido. O navegador pode solicitar permissão para abrir várias guias.
 
+### 🎨 Aparência
+
+Visual original ou seis temas avançados: **Atlas, Grafite e âmbar, Titânio, Esmeralda, Ônix e Cobalto**. Cada tema modifica cores e acabamento de botões, campos, abas, menus e cartões, preservando o conteúdo e as funções do sistema. Preferências antigas de temas removidos retornam ao visual original.
+
 ### ⚙️ Configurações
 
 - ✅ Acesso pelo ícone de ferramentas na barra lateral
@@ -144,7 +148,7 @@ A publicação de uma nova versão do userscript exige a atualização de `OCS.u
 | Informação | Detalhes |
 |---|---|
 | Projeto | OCS \| Caçambas Online |
-| Versão publicada | **0.9.83** |
+| Versão publicada | **0.9.84** |
 | Biblioteca fiscal | **1.0.5** |
 | Tecnologia | JavaScript (userscript) |
 | Gerenciador | Tampermonkey |
@@ -171,6 +175,7 @@ A publicação de uma nova versão do userscript exige a atualização de `OCS.u
 
 | Versão | Alteração principal |
 |---|---|
+| **0.9.84** | Visual original e seis temas avançados; remoção dos temas simples e minimalistas |
 | **0.9.83** | Leitura de NFS-e São Paulo e ajustes na importação fiscal |
 | **0.9.82** | Correção da reabertura do lançamento para anexar o PDF após salvar |
 | **0.9.80–0.9.81** | Descrição baseada no cadastro do fornecedor e ajustes no salvamento |
@@ -217,6 +222,6 @@ O funcionamento depende da estrutura do site, das permissões, da sessão autent
 
 **OCS Remoção de Caçambas**
 
-Versão **0.9.83** · Biblioteca fiscal **1.0.5**
+Versão **0.9.84** · Biblioteca fiscal **1.0.5**
 
 </div>
